@@ -1,0 +1,48 @@
+# rimletter 官方插件
+
+RimLetter「边缘信使」的官方插件仓库。
+
+> RimLetter 本体仓库：https://github.com/NothingCooker/rimletter
+
+## 插件是什么
+
+插件 = `%APPDATA%\rimletter\plugins\` 目录下放一个 `.js` 文件（CommonJS），导出 `async ({ api, logger }) => {}`。
+应用启动 / 重载时执行，可注册自定义传感器、规则、配置表单，也可主动触发播报。
+
+## 目录约定
+
+每个官方插件一个子目录 `plugin-<名字>/`，内含插件 `.js` 与说明文档：
+
+```
+official-plugin/
+├── README.md
+└── plugin-example/
+    ├── plugin-example.js
+    └── README.md
+```
+
+## 插件 API 速览
+
+| API | 说明 |
+|---|---|
+| `api.registerConfig({title, fields})` | 声明配置表单（text/number/bool/select/slider），设置 → 插件管理内可视化编辑，配置持久化到 config.json 并实时回调 |
+| `api.getConfig()` | 读取当前插件配置（默认值已合并） |
+| `api.registerSensor(name, fn)` | 注册自定义传感器，自动进入规则引擎下拉 |
+| `api.registerRule(rule)` | 注册规则（结构同内置规则，按 id 去重，可安全重注册） |
+| `api.letter({severity, title, description, sound})` | 主动触发一封播报 |
+| `api.on('config', cb)` | 配置变更回调（另有 `alert` / `recovered` / `rule` 事件） |
+| `api.getState()` | 读取当前全部传感器实时值 |
+| `api.setInterval(fn, ms)` | 定时器（应用退出自动清理） |
+| `logger.info/warn/error(...)` | 带插件名前缀的日志 |
+
+完整参考见 RimLetter 设置窗 → 插件管理 → 插件开发文档。
+
+## 安装到 RimLetter
+
+1. 把插件的 `.js` 复制到 `%APPDATA%\rimletter\plugins\`（设置窗「打开插件目录」可直达）
+2. 在 设置 → 插件管理 中启用该插件
+
+## 发布与维护
+
+- 本仓库独立于 RimLetter 主仓库，各自版本管理
+- 插件发布以本仓库 tag 为准，README 中注明每个插件对应支持的 RimLetter 版本
