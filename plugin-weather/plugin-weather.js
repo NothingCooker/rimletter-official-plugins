@@ -139,5 +139,72 @@ function isPluginDisabled(pluginName) {
   } catch { return false; }
 }
 
-module.exports = async ({ api, logger }) => {}; // 加载逻辑在下一任务填充
-module.exports._test = { mapWeather, isSevereWeather, parseWttr, evaluate, fmtDate, isPluginDisabled };
+async function fetchWttr(city) {
+  const url = 'https://wttr.in/' + encodeURIComponent(city) + '?format=j1';
+  const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return await res.json();
+}
+
+module.exports = async ({ api, logger }) => {
+  api.registerConfig({
+    title: '天气环境事件',
+    fields: [
+      { key: 'enabled', label: '启用插件', type: 'bool', default: true },
+      { key: 'city', label: '城市（名称或坐标）', type: 'text', default: '' },
+      { key: 'checkIntervalMinutes', label: '轮询间隔（分钟）', type: 'slider', default: 30, min: 15, max: 180, step: 5, unit: '分钟' },
+      { key: 'notifyConditionChange', label: '天气状况变化来信', type: 'bool', default: true },
+      { key: 'conditionChangeSeverity', label: '状况信紧急度', type: 'select', options: SEVERITIES, default: 'NeutralEvent' },
+      { key: 'notifyTempSwing', label: '气温骤变来信', type: 'bool', default: true },
+      { key: 'tempSwingThreshold', label: '温差阈值（°C）', type: 'number', default: 5 },
+      { key: 'tempSwingSeverity', label: '骤变信紧急度', type: 'select', options: SEVERITIES, default: 'NegativeEvent' },
+      { key: 'notifyDailyBriefing', label: '每日天气简报来信', type: 'bool', default: true },
+      { key: 'briefingHour', label: '简报时点（时）', type: 'number', default: 7 },
+      { key: 'briefingSeverity', label: '简报信紧急度', type: 'select', options: SEVERITIES, default: 'NeutralEvent' },
+      { key: 'notifySevere', label: '恶劣天气预警来信', type: 'bool', default: true },
+      { key: 'heatThreshold', label: '高温预警阈值（°C）', type: 'number', default: 35 },
+      { key: 'freezeThreshold', label: '严寒预警阈值（°C）', type: 'number', default: -5 },
+      { key: 'severeSeverity', label: '恶劣信紧急度', type: 'select', options: SEVERITIES, default: 'ThreatBig' }
+    ]
+  });
+
+  const cfgRef = { current: api.getConfig() };
+  api.on('config', next => { cfgRef.current = next; reschedule(); });
+
+  const pluginName = path.basename(__filename, '.js');
+  // 全局注册表：重载时清理旧定时器（api.setInterval 重载不清除，防止双定时器/泄漏）；状态跨重载保留
+  const reg = global.__rimletterWeather || (global.__rimletterWeather = {
+    timer: null,
+    state: { weather: '', temp: null, lastBriefingDate: '', lastSevereNotified: false }
+  });
+  if (reg.timer) { clearInterval(reg.timer); reg.timer = null; }
+
+  async function tick() {
+    if (isPluginDisabled(pluginName)) {
+      if (reg.timer) { clearInterval(reg.timer); reg.timer = null; }
+      return;
+    }
+    const cfg = cfgRef.current;
+    if (!cfg.enabled || !cfg.city) return;
+    let current;
+    try { current = parseWttr(await fetchWttr(cfg.city)); }
+    catch (e) { logger.warn('天气请求失败: ' + (e.message || e)); return; }
+    if (!current) { logger.warn('城市解析失败，请检查城市名/坐标'); return; }
+    const { letters, next } = evaluate(reg.state, current, new Date(), cfg);
+    reg.state = next;
+    for (const l of letters) api.letter(l);
+  }
+
+  function reschedule() {
+    if (reg.timer) { clearInterval(reg.timer); reg.timer = null; }
+    const cfg = cfgRef.current;
+    if (!cfg.enabled || !cfg.city) return;
+    reg.timer = api.setInterval(tick, cfg.checkIntervalMinutes * 60 * 1000);
+    tick(); // 立即跑一轮（建基线）
+  }
+
+  reschedule();
+  logger.info('天气插件已启动，城市=' + (cfgRef.current.city || '未设置'));
+};
+
+module.exports._test = { mapWeather, isSevereWeather, parseWttr, evaluate, fmtDate, isPluginDisabled, fetchWttr };
