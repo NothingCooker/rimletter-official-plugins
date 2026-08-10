@@ -27,7 +27,7 @@ test('mapEvent: PermissionRequest → 授权信', () => {
 });
 
 test('mapEvent: StopFailure → 报错信', () => {
-  const ev = { hook_event_name: 'StopFailure', error: 'server_error', error_details: '5xx\n  from api' };
+  const ev = { hook_event_name: 'StopFailure', error: 'server_error', error_message: '5xx\n  from api' };
   const l = mapEvent(DEFAULT_CFG, ev);
   assert.equal(l.severity, 'NegativeEvent');
   assert.equal(l.title, 'Claude 报错了');

@@ -50,7 +50,7 @@ function mapEvent(cfg, event) {
     if (!cfg.notifyError) return null;
     severity = cfg.errorSeverity;
     title = 'Claude 报错了';
-    description = summarize(event.error_details || event.error, 120) || 'Claude 运行出错';
+    description = summarize(event.error_message || event.error_details || event.error, 120) || 'Claude 运行出错';
   } else if (type === 'Stop') {
     if (!cfg.notifyDone) return null;
     severity = cfg.doneSeverity;
@@ -83,12 +83,13 @@ function hookCommand(scriptPath) {
 // 把 3 个钩子事件合并进 settings 对象；按命令字符串去重，不删用户已有内容；返回是否改动
 function ensureHooks(settings, scriptPath, events) {
   const cmd = hookCommand(scriptPath);
-  const hooks = settings.hooks || (settings.hooks = {});
+  if (!settings.hooks || typeof settings.hooks !== 'object' || Array.isArray(settings.hooks)) settings.hooks = {};
+  const hooks = settings.hooks;
   let changed = false;
   for (const ev of events) {
     const entry = { type: 'command', command: cmd };
-    if (ev === 'StopFailure') entry.matcher = '*'; // 匹配所有错误类型
-    const list = hooks[ev] || (hooks[ev] = []);
+    if (ev === 'StopFailure') entry.matcher = '*';
+    const list = Array.isArray(hooks[ev]) ? hooks[ev] : (hooks[ev] = []);
     const exists = list.some(g =>
       (g && g.hooks && g.hooks.some(h => h && h.command === cmd)) ||
       (g && g.command === cmd)
@@ -124,7 +125,10 @@ function installHooks(scriptPath) {
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let data = '';
-    req.on('data', c => { data += c; if (data.length > 1e6) req.destroy(); });
+    req.on('data', c => {
+      data += c;
+      if (data.length > 1e6) { req.destroy(); reject(new Error('body too large')); return; }
+    });
     req.on('end', () => { try { resolve(JSON.parse(data || '{}')); } catch { reject(new Error('bad json')); } });
     req.on('error', reject);
   });
@@ -146,11 +150,14 @@ function startListener(initialPort, secret, cfgRef, api, logger) {
     });
     let port = initialPort;
     const attempt = () => {
-      server.once('error', err => {
+      const onErr = err => {
+        server.removeListener('error', onErr);
         if (err.code === 'EADDRINUSE' && port < initialPort + 20) { port++; attempt(); }
         else reject(err);
-      });
-      server.listen(port, '127.0.0.1', () => resolve({ server, port, lastDoneRef }));
+      };
+      server.on('error', onErr);
+      server.once('listening', () => { server.removeListener('error', onErr); resolve({ server, port, lastDoneRef }); });
+      server.listen(port, '127.0.0.1');
     };
     attempt();
   });
@@ -171,7 +178,8 @@ async function hookMain() {
     await fetch('http://127.0.0.1:' + state.port + '/event', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-RimLetter-Claude-Secret': String(state.secret) },
-      body: JSON.stringify(event)
+      body: JSON.stringify(event),
+      signal: AbortSignal.timeout(2000)
     });
   } catch (e) {
     process.stderr.write('[plugin-claude] 转发失败: ' + (e.message || e) + '\n');
@@ -205,11 +213,14 @@ if (require.main === module) {
     const cfgRef = { current: api.getConfig() };
     api.on('config', next => { cfgRef.current = next; });
 
+    const reg = global.__rimletterClaude || (global.__rimletterClaude = { server: null });
+    if (reg.server) { try { reg.server.close(); } catch { /* 忽略 */ } }
+
     const secret = crypto.randomBytes(16).toString('hex');
-    let server, port;
+    let port;
     try {
       const r = await startListener(DEFAULT_PORT, secret, cfgRef, api, logger);
-      server = r.server; port = r.port;
+      reg.server = r.server; port = r.port;
     } catch (e) {
       logger.error('监听器启动失败: ' + (e.message || e));
       return;
@@ -220,9 +231,9 @@ if (require.main === module) {
     fs.writeFileSync(stateFile, JSON.stringify({ port, secret }, null, 2));
 
     if (cfgRef.current.autoInstallHooks) {
-      const r = installHooks(__filename);
-      logger.info(r.reason);
-      if (!r.ok) logger.warn(r.reason);
+      let r;
+      try { r = installHooks(__filename); } catch (e) { r = { ok: false, reason: '自动装钩子失败: ' + (e.message || e) }; }
+      if (r.ok) logger.info(r.reason); else logger.warn(r.reason);
     }
     logger.info('Claude 监听器已启动 port=' + port);
   };
