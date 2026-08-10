@@ -199,12 +199,17 @@ module.exports = async ({ api, logger }) => {
     if (reg.timer) { clearInterval(reg.timer); reg.timer = null; }
     const cfg = cfgRef.current;
     if (!cfg.enabled || !cfg.city) return;
-    reg.timer = api.setInterval(tick, cfg.checkIntervalMinutes * 60 * 1000);
+    // 兜底：config.json 手改出非法间隔时回退 30 分钟，避免 NaN/0 → 疯狂轮询
+    const intervalMs = cfg.checkIntervalMinutes * 60 * 1000;
+    const safeMs = Number.isFinite(intervalMs) && intervalMs > 0 ? intervalMs : 30 * 60 * 1000;
+    reg.timer = api.setInterval(tick, safeMs);
     tick(); // 立即跑一轮（建基线）
   }
 
   reschedule();
-  logger.info('天气插件已启动，城市=' + (cfgRef.current.city || '未设置'));
+  logger.info(cfgRef.current.city
+    ? '天气插件已启动，城市=' + cfgRef.current.city
+    : '天气插件已加载，未设置城市（在 设置→插件管理 填写后开始轮询）');
 };
 
 module.exports._test = { mapWeather, isSevereWeather, parseWttr, evaluate, fmtDate, isPluginDisabled, fetchWttr };
