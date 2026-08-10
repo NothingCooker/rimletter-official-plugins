@@ -159,7 +159,7 @@ module.exports = async ({ api, logger }) => {
       { key: 'tempSwingThreshold', label: '温差阈值（°C）', type: 'number', default: 5 },
       { key: 'tempSwingSeverity', label: '骤变信紧急度', type: 'select', options: SEVERITIES, default: 'NegativeEvent' },
       { key: 'notifyDailyBriefing', label: '每日天气简报来信', type: 'bool', default: true },
-      { key: 'briefingHour', label: '简报时点（时）', type: 'number', default: 7 },
+      { key: 'briefingHour', label: '简报时点（时）', type: 'number', default: 7, min: 0, max: 23 },
       { key: 'briefingSeverity', label: '简报信紧急度', type: 'select', options: SEVERITIES, default: 'NeutralEvent' },
       { key: 'notifySevere', label: '恶劣天气预警来信', type: 'bool', default: true },
       { key: 'heatThreshold', label: '高温预警阈值（°C）', type: 'number', default: 35 },

@@ -29,4 +29,9 @@ RimLetter 插件：每晚固定时点从屏幕右缘滑入一封「夜深了」�
 - **重启后补发**：正常情况下不会；若状态文件被删除会补发一封（属预期）
 - **禁用后重新启用**：在 设置→插件管理 关闭再开启即可恢复，无需重启
 
+## 卸载与清理
+
+1. 设置 → 插件管理 中禁用（或直接删除 `%APPDATA%\rimletter\plugins\plugin-night-watch.js`）
+2. 可选：删除状态文件 `%APPDATA%\rimletter\plugin-night-watch.json`（仅含 `lastSentDate`，无敏感数据；删除后当晚可能补发一封）
+
 支持 RimLetter v0.2.5+
