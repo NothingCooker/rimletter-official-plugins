@@ -61,4 +61,3 @@ RimLetter 与 Claude Code 联动：Claude 需要你授权、报错、或完成�
 ## 支持版本
 
 - RimLetter v0.2.5+
-<!---->
