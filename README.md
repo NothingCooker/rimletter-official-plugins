@@ -21,6 +21,16 @@ official-plugin/
     └── README.md
 ```
 
+## 可用插件
+
+| 插件 | 说明 |
+|---|---|
+| `plugin-weather` | 天气环境事件信：天气变化 / 气温骤变 / 每日简报 / 恶劣预警 |
+| `plugin-night-watch` | 深夜提醒：每晚固定时点一封「夜深了」红信 |
+| `plugin-claude` | Claude Code 对接：授权 / 报错 / 回答完成来信 |
+
+每个插件目录内 README 含安装、配置与故障排查。
+
 ## 插件 API 速览
 
 | API | 说明 |
