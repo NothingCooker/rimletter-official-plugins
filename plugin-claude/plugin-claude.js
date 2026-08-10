@@ -87,14 +87,14 @@ function ensureHooks(settings, scriptPath, events) {
   const hooks = settings.hooks;
   let changed = false;
   for (const ev of events) {
-    const entry = { type: 'command', command: cmd };
-    if (ev === 'StopFailure') entry.matcher = '*';
+    const group = { hooks: [{ type: 'command', command: cmd }] };
+    if (ev === 'StopFailure') group.matcher = '*'; // matcher 在 matcher-group 外层（Claude Code schema）
     const list = Array.isArray(hooks[ev]) ? hooks[ev] : (hooks[ev] = []);
     const exists = list.some(g =>
       (g && g.hooks && g.hooks.some(h => h && h.command === cmd)) ||
       (g && g.command === cmd)
     );
-    if (!exists) { list.push({ hooks: [entry] }); changed = true; }
+    if (!exists) { list.push(group); changed = true; }
   }
   return changed;
 }

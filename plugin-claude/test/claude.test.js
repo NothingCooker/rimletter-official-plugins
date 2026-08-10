@@ -88,7 +88,7 @@ test('ensureHooks: 新增三条钩子、保留原字段、幂等', () => {
   assert.equal(s.theme, 'dark');
   assert.equal(s.hooks.PermissionRequest.length, 1);
   assert.equal(s.hooks.PermissionRequest[0].hooks[0].type, 'command');
-  assert.equal(s.hooks.StopFailure[0].hooks[0].matcher, '*');
+  assert.equal(s.hooks.StopFailure[0].matcher, '*');
   assert.equal(s.hooks.Stop.length, 1);
   const c2 = ensureHooks(s, sp, ['PermissionRequest', 'StopFailure', 'Stop']);
   assert.equal(c2, false);
