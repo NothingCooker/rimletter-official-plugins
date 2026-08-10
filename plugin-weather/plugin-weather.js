@@ -64,6 +64,12 @@ function isSevereWeather(weatherZh) {
   return SEVERE_SET.includes(weatherZh);
 }
 
+// 数值字段防御：非有限值返回 null（避免 NaN 漏进信体）
+function toNum(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
 // wttr.in j1 JSON → { weather, temp, max, min }；结构不符返回 null
 function parseWttr(json) {
   if (!json || !json.current_condition || !json.weather) return null;
@@ -71,9 +77,9 @@ function parseWttr(json) {
   const today = json.weather[0];
   if (!cur || !today) return null;
   const desc = (cur.weatherDesc && cur.weatherDesc[0] && cur.weatherDesc[0].value) || '';
-  const temp = cur.temp_C !== undefined ? Number(cur.temp_C) : null;
-  const max = today.maxtempC !== undefined ? Number(today.maxtempC) : null;
-  const min = today.mintempC !== undefined ? Number(today.mintempC) : null;
+  const temp = cur.temp_C !== undefined ? toNum(cur.temp_C) : null;
+  const max = today.maxtempC !== undefined ? toNum(today.maxtempC) : null;
+  const min = today.mintempC !== undefined ? toNum(today.mintempC) : null;
   return { weather: mapWeather(desc), temp, max, min };
 }
 
@@ -83,7 +89,7 @@ function fmtDate(d) {
 
 // 比对上次状态，生成本轮要发的信（可多封）+ 下一状态；now 为当前 Date
 function evaluate(state, current, now, cfg) {
-  if (!cfg.enabled) return { letters: [], next: state };
+  if (!cfg.enabled) return { letters: [], next: { ...state } };
   const letters = [];
   const next = { ...state };
   const tempTxt = current.temp != null ? `（当前 ${current.temp}°C）` : '';
@@ -102,7 +108,7 @@ function evaluate(state, current, now, cfg) {
   if (current.temp !== null) next.temp = current.temp;
   // 3. 每日简报（按本地日期防重）
   const today = fmtDate(now);
-  if (cfg.notifyDailyBriefing && today !== state.lastBriefingDate && now.getHours() === cfg.briefingHour) {
+  if (cfg.notifyDailyBriefing && today !== state.lastBriefingDate && now.getHours() >= cfg.briefingHour) {
     const maxTxt = current.max != null ? `${current.max}°C` : '--';
     const minTxt = current.min != null ? `${current.min}°C` : '--';
     letters.push({ severity: cfg.briefingSeverity, title: '今日天气', description: `${current.weather}，${maxTxt} / ${minTxt}`, sound: 'auto' });
