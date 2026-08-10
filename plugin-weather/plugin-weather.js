@@ -80,7 +80,12 @@ function parseWttr(json) {
   const temp = cur.temp_C !== undefined ? toNum(cur.temp_C) : null;
   const max = today.maxtempC !== undefined ? toNum(today.maxtempC) : null;
   const min = today.mintempC !== undefined ? toNum(today.mintempC) : null;
-  return { weather: mapWeather(desc), temp, max, min };
+  // 实际解析到的位置（nearest_area），用于验证城市名是否正确解析
+  const area = json.nearest_area && json.nearest_area[0];
+  const location = area
+    ? [area.areaName, area.region, area.country].map(x => x && x[0] && x[0].value).filter(Boolean).join(', ')
+    : '';
+  return { weather: mapWeather(desc), temp, max, min, location };
 }
 
 function fmtDate(d) {
@@ -175,6 +180,7 @@ module.exports = async ({ api, logger }) => {
   // 全局注册表：重载时清理旧定时器（api.setInterval 重载不清除，防止双定时器/泄漏）；状态跨重载保留
   const reg = global.__rimletterWeather || (global.__rimletterWeather = {
     timer: null,
+    lastLocation: '',
     state: { weather: '', temp: null, lastBriefingDate: '', lastSevereNotified: false }
   });
   if (reg.timer) { clearInterval(reg.timer); reg.timer = null; }
@@ -190,6 +196,11 @@ module.exports = async ({ api, logger }) => {
     try { current = parseWttr(await fetchWttr(cfg.city)); }
     catch (e) { logger.warn('天气请求失败: ' + (e.message || e)); return; }
     if (!current) { logger.warn('城市解析失败，请检查城市名/坐标'); return; }
+    // 首次或位置变化时打日志，方便核对城市名是否解析正确（中文名易错解到别的国家）
+    if (current.location && current.location !== reg.lastLocation) {
+      reg.lastLocation = current.location;
+      logger.info('天气已解析到：' + current.location);
+    }
     const { letters, next } = evaluate(reg.state, current, new Date(), cfg);
     reg.state = next;
     for (const l of letters) api.letter(l);

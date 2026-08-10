@@ -32,7 +32,18 @@ test('parseWttr: 正常解析', () => {
     current_condition: [{ temp_C: '33', weatherDesc: [{ value: 'Sunny' }] }],
     weather: [{ date: '2026-08-10', maxtempC: '33', mintempC: '22' }]
   };
-  assert.deepEqual(parseWttr(json), { weather: '晴朗', temp: 33, max: 33, min: 22 });
+  assert.deepEqual(parseWttr(json), { weather: '晴朗', temp: 33, max: 33, min: 22, location: '' });
+});
+
+test('parseWttr: 提取解析到的位置', () => {
+  const json = {
+    current_condition: [{ temp_C: '33', weatherDesc: [{ value: 'Sunny' }] }],
+    weather: [{ date: '2026-08-10', maxtempC: '33', mintempC: '22' }],
+    nearest_area: [
+      { areaName: [{ value: 'Pootung' }], region: [{ value: 'Shanghai' }], country: [{ value: 'China' }] }
+    ]
+  };
+  assert.equal(parseWttr(json).location, 'Pootung, Shanghai, China');
 });
 
 test('parseWttr: 结构不符返回 null', () => {
