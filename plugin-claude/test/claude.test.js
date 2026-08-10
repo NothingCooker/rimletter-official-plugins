@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { _test } = require('../plugin-claude.js');
 
-const { mapEvent, dispatch, summarize, hookCommand, ensureHooks } = _test;
+const { mapEvent, dispatch, summarize, hookCommand, ensureHooks, isPluginDisabledIn } = _test;
 
 const DEFAULT_CFG = {
   enabled: true,
@@ -78,6 +78,13 @@ test('dispatch: Stop 在防抖窗口内被跳过', () => {
 test('hookCommand: Windows 路径转正斜杠', () => {
   const cmd = hookCommand('C:\\Users\\x\\AppData\\Roaming\\rimletter\\plugins\\plugin-claude.js');
   assert.equal(cmd, 'node "C:/Users/x/AppData/Roaming/rimletter/plugins/plugin-claude.js"');
+});
+
+test('isPluginDisabledIn: 识别 disabled 列表', () => {
+  assert.equal(isPluginDisabledIn({ plugins: { disabled: ['example', 'plugin-claude'] } }, 'plugin-claude'), true);
+  assert.equal(isPluginDisabledIn({ plugins: { disabled: ['example'] } }, 'plugin-claude'), false);
+  assert.equal(isPluginDisabledIn({}, 'plugin-claude'), false);
+  assert.equal(isPluginDisabledIn(null, 'plugin-claude'), false);
 });
 
 test('ensureHooks: 新增三条钩子、保留原字段、幂等', () => {

@@ -31,6 +31,16 @@ function userDataDir() {
 function stateFilePath() { return path.join(userDataDir(), 'plugin-claude.json'); }
 function claudeSettingsPath() { return path.join(os.homedir(), '.claude', 'settings.json'); }
 
+// 插件是否在 config.json 的 plugins.disabled 中（禁用后监听器立即拒收并关闭、钩子静默失效）
+function isPluginDisabledIn(config, pluginName) {
+  return !!((config && config.plugins && config.plugins.disabled) || []).includes(pluginName);
+}
+function readIsPluginDisabled(pluginName) {
+  try {
+    return isPluginDisabledIn(JSON.parse(fs.readFileSync(path.join(userDataDir(), 'config.json'), 'utf-8')), pluginName);
+  } catch { return false; }
+}
+
 function summarize(text, max = 120) {
   if (!text) return '';
   return String(text).replace(/\s+/g, ' ').trim().slice(0, max);
@@ -135,11 +145,12 @@ function readBody(req) {
 }
 
 // 启动 127.0.0.1 监听器；端口被占则 +1 重试（上限 20 次）；resolve { server, port, lastDoneRef }
-function startListener(initialPort, secret, cfgRef, api, logger) {
+function startListener(initialPort, secret, cfgRef, api, logger, pluginName) {
   const lastDoneRef = { last: 0 };
   return new Promise((resolve, reject) => {
     const server = http.createServer(async (req, res) => {
       if (req.headers['x-rimletter-claude-secret'] !== secret) { res.writeHead(401); res.end(); return; }
+      if (readIsPluginDisabled(pluginName)) { res.writeHead(410, 'Gone'); res.end(); server.close(); return; }
       const url = new URL(req.url, 'http://127.0.0.1');
       if (req.method !== 'POST' || url.pathname !== '/event') { res.writeHead(404); res.end(); return; }
       let event;
@@ -172,6 +183,7 @@ async function hookMain() {
   } catch { process.exit(0); }
   let event = null;
   try { event = JSON.parse(input); } catch { process.exit(0); }
+  if (readIsPluginDisabled(path.basename(__filename, '.js'))) process.exit(0); // 插件已禁用 → 静默失效
   let state = null;
   try { state = JSON.parse(fs.readFileSync(stateFilePath(), 'utf-8')); } catch { process.exit(0); } // RimLetter 未运行 → 静默
   try {
@@ -217,9 +229,10 @@ if (require.main === module) {
     if (reg.server) { try { reg.server.close(); } catch { /* 忽略 */ } }
 
     const secret = crypto.randomBytes(16).toString('hex');
+    const pluginName = path.basename(__filename, '.js');
     let port;
     try {
-      const r = await startListener(DEFAULT_PORT, secret, cfgRef, api, logger);
+      const r = await startListener(DEFAULT_PORT, secret, cfgRef, api, logger, pluginName);
       reg.server = r.server; port = r.port;
     } catch (e) {
       logger.error('监听器启动失败: ' + (e.message || e));
@@ -240,4 +253,4 @@ if (require.main === module) {
 }
 
 // 供单测导出
-module.exports._test = { mapEvent, dispatch, summarize, hookCommand, ensureHooks, installHooks, userDataDir, stateFilePath };
+module.exports._test = { mapEvent, dispatch, summarize, hookCommand, ensureHooks, installHooks, userDataDir, stateFilePath, isPluginDisabledIn };
