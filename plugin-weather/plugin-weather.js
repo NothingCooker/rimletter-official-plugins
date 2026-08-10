@@ -152,26 +152,41 @@ async function fetchWttr(city) {
 }
 
 module.exports = async ({ api, logger }) => {
-  api.registerConfig({
-    title: '天气环境事件',
-    fields: [
-      { key: 'enabled', label: '启用插件', type: 'bool', default: true },
-      { key: 'city', label: '城市（名称或坐标）', type: 'text', default: '' },
-      { key: 'checkIntervalMinutes', label: '轮询间隔（分钟）', type: 'slider', default: 30, min: 15, max: 180, step: 5, unit: '分钟' },
-      { key: 'notifyConditionChange', label: '天气状况变化来信', type: 'bool', default: true },
-      { key: 'conditionChangeSeverity', label: '状况信紧急度', type: 'select', options: SEVERITIES, default: 'NeutralEvent' },
-      { key: 'notifyTempSwing', label: '气温骤变来信', type: 'bool', default: true },
-      { key: 'tempSwingThreshold', label: '温差阈值（°C）', type: 'number', default: 5 },
-      { key: 'tempSwingSeverity', label: '骤变信紧急度', type: 'select', options: SEVERITIES, default: 'NegativeEvent' },
-      { key: 'notifyDailyBriefing', label: '每日天气简报来信', type: 'bool', default: true },
-      { key: 'briefingHour', label: '简报时点（时）', type: 'number', default: 7, min: 0, max: 23 },
-      { key: 'briefingSeverity', label: '简报信紧急度', type: 'select', options: SEVERITIES, default: 'NeutralEvent' },
-      { key: 'notifySevere', label: '恶劣天气预警来信', type: 'bool', default: true },
-      { key: 'heatThreshold', label: '高温预警阈值（°C）', type: 'number', default: 35 },
-      { key: 'freezeThreshold', label: '严寒预警阈值（°C）', type: 'number', default: -5 },
-      { key: 'severeSeverity', label: '恶劣信紧急度', type: 'select', options: SEVERITIES, default: 'ThreatBig' }
-    ]
-  });
+  // 配置表单「测试解析位置」按钮：立即查一次天气，显示实际解析到的地点，核对城市写法。
+  // registerAction 是较新 RimLetter 的 API——旧版无此 API 时不加按钮字段，保证 v0.2.5 兼容。
+  const fields = [
+    { key: 'enabled', label: '启用插件', type: 'bool', default: true },
+    { key: 'city', label: '城市（名称或坐标）', type: 'text', default: '' },
+    { key: 'checkIntervalMinutes', label: '轮询间隔（分钟）', type: 'slider', default: 30, min: 15, max: 180, step: 5, unit: '分钟' },
+    { key: 'notifyConditionChange', label: '天气状况变化来信', type: 'bool', default: true },
+    { key: 'conditionChangeSeverity', label: '状况信紧急度', type: 'select', options: SEVERITIES, default: 'NeutralEvent' },
+    { key: 'notifyTempSwing', label: '气温骤变来信', type: 'bool', default: true },
+    { key: 'tempSwingThreshold', label: '温差阈值（°C）', type: 'number', default: 5 },
+    { key: 'tempSwingSeverity', label: '骤变信紧急度', type: 'select', options: SEVERITIES, default: 'NegativeEvent' },
+    { key: 'notifyDailyBriefing', label: '每日天气简报来信', type: 'bool', default: true },
+    { key: 'briefingHour', label: '简报时点（时）', type: 'number', default: 7, min: 0, max: 23 },
+    { key: 'briefingSeverity', label: '简报信紧急度', type: 'select', options: SEVERITIES, default: 'NeutralEvent' },
+    { key: 'notifySevere', label: '恶劣天气预警来信', type: 'bool', default: true },
+    { key: 'heatThreshold', label: '高温预警阈值（°C）', type: 'number', default: 35 },
+    { key: 'freezeThreshold', label: '严寒预警阈值（°C）', type: 'number', default: -5 },
+    { key: 'severeSeverity', label: '恶劣信紧急度', type: 'select', options: SEVERITIES, default: 'ThreatBig' }
+  ];
+  if (api.registerAction) fields.push({ key: 'testLocation', label: '测试解析位置', type: 'button', buttonText: '测试' });
+  api.registerConfig({ title: '天气环境事件', fields });
+
+  if (api.registerAction) {
+    api.registerAction('testLocation', async () => {
+      const cfg = api.getConfig();
+      if (!cfg.city) return '未填写城市：先在「城市」字段填写（推荐经纬度，如 39.9,116.4）再测试';
+      try {
+        const current = parseWttr(await fetchWttr(cfg.city));
+        if (!current) return '解析失败：请检查城市写法，推荐经纬度（纬度,经度）';
+        return '解析到：' + (current.location || '未知位置') + (current.temp != null ? ' | ' + current.weather + ' ' + current.temp + '°C' : '');
+      } catch (e) {
+        return '请求失败：' + (e.message || e);
+      }
+    });
+  }
 
   const cfgRef = { current: api.getConfig() };
   api.on('config', next => { cfgRef.current = next; reschedule(); });
