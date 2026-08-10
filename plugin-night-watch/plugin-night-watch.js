@@ -60,21 +60,24 @@ module.exports = async ({ api, logger }) => {
     title: '深夜提醒',
     fields: [
       { key: 'enabled', label: '启用插件', type: 'bool', default: true },
-      { key: 'remindHour', label: '提醒时点（时）', type: 'number', default: 23 },
-      { key: 'remindMinute', label: '提醒时点（分）', type: 'number', default: 30 },
+      { key: 'remindHour', label: '提醒时点（时）', type: 'number', default: 23, min: 0, max: 23 },
+      { key: 'remindMinute', label: '提醒时点（分）', type: 'number', default: 30, min: 0, max: 59 },
       { key: 'severity', label: '信紧急度', type: 'select', options: SEVERITIES, default: 'ThreatBig' },
       { key: 'message', label: '信文案', type: 'text', default: '夜深了，殖民者需要休息' }
     ]
   });
 
   const cfgRef = { current: api.getConfig() };
-  api.on('config', next => { cfgRef.current = next; });
+  api.on('config', next => { cfgRef.current = next; reschedule(); });
 
   const pluginName = path.basename(__filename, '.js');
   // 全局注册表：重载时清理旧定时器；状态文件与内存双保险
   const reg = global.__rimletterNightWatch || (global.__rimletterNightWatch = { timer: null, state: null });
   if (reg.timer) { clearInterval(reg.timer); reg.timer = null; }
-  if (!reg.state) reg.state = loadState();
+  if (!reg.state) {
+    const s = loadState();
+    reg.state = (s && typeof s === 'object' && !Array.isArray(s)) ? s : {}; // 状态文件为合法 JSON 但非对象时兜底
+  }
 
   function tick() {
     if (isPluginDisabled(pluginName)) {
@@ -89,8 +92,18 @@ module.exports = async ({ api, logger }) => {
     api.letter({ severity: cfg.severity, title: '夜深了', description: `${cfg.message}（现在是 ${fmtHM(now)}）`, sound: 'auto' });
   }
 
-  reg.timer = api.setInterval(tick, TICK_MS);
-  logger.info('深夜提醒已启动，每晚 ' + String(cfgRef.current.remindHour).padStart(2, '0') + ':' + String(cfgRef.current.remindMinute).padStart(2, '0') + ' 来信');
+  // 关闭时不启动定时器；配置变更（含重新启用）时重建
+  function reschedule() {
+    if (reg.timer) { clearInterval(reg.timer); reg.timer = null; }
+    if (!cfgRef.current.enabled) return;
+    reg.timer = api.setInterval(tick, TICK_MS);
+  }
+
+  reschedule();
+  const hm = String(cfgRef.current.remindHour).padStart(2, '0') + ':' + String(cfgRef.current.remindMinute).padStart(2, '0');
+  logger.info(cfgRef.current.enabled
+    ? '深夜提醒已启动，每晚 ' + hm + ' 来信'
+    : '深夜提醒已加载，未启用（在 设置→插件管理 开启后生效）');
 };
 
 module.exports._test = { fmtDate, fmtHM, isRemindTime, shouldSend, loadState, saveState, isPluginDisabled };
