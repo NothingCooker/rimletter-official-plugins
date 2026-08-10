@@ -35,8 +35,9 @@ official-plugin/
 
 | API | 说明 |
 |---|---|
-| `api.registerConfig({title, fields})` | 声明配置表单（text/number/bool/select/slider），设置 → 插件管理内可视化编辑，配置持久化到 config.json 并实时回调 |
+| `api.registerConfig({title, fields})` | 声明配置表单（text/number/bool/select/slider/button 六种字段），设置 → 插件管理内可视化编辑，配置持久化到 config.json 并实时回调 |
 | `api.getConfig()` | 读取当前插件配置（默认值已合并） |
+| `api.registerAction(action, fn)` | 注册配置表单 button 字段的动作（需 RimLetter v0.2.6+）：点按钮调 fn()，返回的字符串显示在按钮旁 |
 | `api.registerSensor(name, fn)` | 注册自定义传感器，自动进入规则引擎下拉 |
 | `api.registerRule(rule)` | 注册规则（结构同内置规则，按 id 去重，可安全重注册） |
 | `api.letter({severity, title, description, sound})` | 主动触发一封播报 |
@@ -44,6 +45,8 @@ official-plugin/
 | `api.getState()` | 读取当前全部传感器实时值 |
 | `api.setInterval(fn, ms)` | 定时器（应用退出自动清理） |
 | `logger.info/warn/error(...)` | 带插件名前缀的日志 |
+
+> `button` 字段 + `registerAction` 示例：字段 `{ key: 'test', label: '测试', type: 'button', buttonText: '点我' }` 配合 `api.registerAction('test', async () => '结果文本')`，key 需一致。旧版 RimLetter（< v0.2.6）无 `registerAction`，插件应加 `if (api.registerAction)` 守卫以保证兼容。
 
 完整参考见 RimLetter 设置窗 → 插件管理 → 插件开发文档。
 

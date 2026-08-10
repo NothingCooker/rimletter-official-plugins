@@ -58,4 +58,4 @@ wttr.in 对**中文城市名支持很差**（实测 `上海`→奥地利 Salzbur
 1. 设置 → 插件管理 中禁用（或直接删除 `%APPDATA%\rimletter\plugins\plugin-weather.js`）
 2. 插件无独立状态文件（基线存内存），删除后无残留
 
-支持 RimLetter v0.2.5+
+支持 RimLetter v0.2.5+（「测试解析位置」按钮需 v0.2.6+；旧版无按钮但天气信功能完整）
