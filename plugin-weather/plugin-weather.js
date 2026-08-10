@@ -1,0 +1,137 @@
+// plugin-weather.js — 环境事件信（RimLetter）
+// 轮询 wttr.in，天气状况变化 / 气温骤变 / 每日简报 / 恶劣天气预警 四类事件来信。
+'use strict';
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const SEVERITIES = [
+  { value: 'ThreatBig', label: '重大威胁' },
+  { value: 'ThreatSmall', label: '威胁' },
+  { value: 'NegativeEvent', label: '负面' },
+  { value: 'NeutralEvent', label: '中性' },
+  { value: 'PositiveEvent', label: '正面' }
+];
+
+// wttr.in weatherDesc（英文）→ RimWorld 风味中文
+const WEATHER_MAP = {
+  'Sunny': '晴朗',
+  'Clear': '晴朗',
+  'Sunny with cloudy intervals': '晴间多云',
+  'Partly cloudy': '多云',
+  'Cloudy': '阴',
+  'Overcast': '阴',
+  'Mist': '薄雾',
+  'Fog': '浓雾',
+  'Foggy': '浓雾',
+  'Patchy light drizzle': '小雨',
+  'Light drizzle': '小雨',
+  'Drizzle': '小雨',
+  'Patchy light rain': '小雨',
+  'Light rain': '小雨',
+  'Light rain shower': '小雨',
+  'Patchy rain possible': '小雨',
+  'Rain': '降雨',
+  'Moderate rain': '降雨',
+  'Moderate or heavy rain shower': '阵雨',
+  'Rain shower': '阵雨',
+  'Heavy rain': '暴雨',
+  'Heavy rain shower': '暴雨',
+  'Torrential rain shower': '暴雨',
+  'Sleet': '雨夹雪',
+  'Freezing rain': '冻雨',
+  'Light snow': '小雪',
+  'Patchy light snow': '小雪',
+  'Snow': '降雪',
+  'Heavy snow': '大雪',
+  'Snow shower': '阵雪',
+  'Blizzard': '暴风雪',
+  'Thundery outbreaks possible': '雷暴',
+  'Thundery outbreaks': '雷暴',
+  'Thunderstorm': '雷暴',
+  'Patchy light rain with thunder': '雷阵雨',
+  'Moderate or heavy rain with thunder': '雷暴雨',
+  'Hail': '冰雹'
+};
+const SEVERE_SET = ['浓雾', '暴雨', '冻雨', '大雪', '暴风雪', '雷暴', '雷暴雨', '冰雹'];
+
+function mapWeather(desc) {
+  if (!desc) return '';
+  return WEATHER_MAP[desc] || desc;
+}
+function isSevereWeather(weatherZh) {
+  return SEVERE_SET.includes(weatherZh);
+}
+
+// wttr.in j1 JSON → { weather, temp, max, min }；结构不符返回 null
+function parseWttr(json) {
+  if (!json || !json.current_condition || !json.weather) return null;
+  const cur = json.current_condition[0];
+  const today = json.weather[0];
+  if (!cur || !today) return null;
+  const desc = (cur.weatherDesc && cur.weatherDesc[0] && cur.weatherDesc[0].value) || '';
+  const temp = cur.temp_C !== undefined ? Number(cur.temp_C) : null;
+  const max = today.maxtempC !== undefined ? Number(today.maxtempC) : null;
+  const min = today.mintempC !== undefined ? Number(today.mintempC) : null;
+  return { weather: mapWeather(desc), temp, max, min };
+}
+
+function fmtDate(d) {
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+// 比对上次状态，生成本轮要发的信（可多封）+ 下一状态；now 为当前 Date
+function evaluate(state, current, now, cfg) {
+  if (!cfg.enabled) return { letters: [], next: state };
+  const letters = [];
+  const next = { ...state };
+  const tempTxt = current.temp != null ? `（当前 ${current.temp}°C）` : '';
+  // 1. 天气状况变化
+  if (cfg.notifyConditionChange && state.weather && current.weather && current.weather !== state.weather) {
+    letters.push({ severity: cfg.conditionChangeSeverity, title: '天气变化', description: `${state.weather} → ${current.weather}${tempTxt}`, sound: 'auto' });
+  }
+  if (current.weather) next.weather = current.weather;
+  // 2. 温度骤变
+  if (cfg.notifyTempSwing && state.temp !== null && current.temp !== null) {
+    const d = current.temp - state.temp;
+    if (Math.abs(d) >= cfg.tempSwingThreshold) {
+      letters.push({ severity: cfg.tempSwingSeverity, title: `气温骤${d > 0 ? '升' : '降'}`, description: `较上次检测${d > 0 ? '上升' : '下降'} ${Math.abs(d).toFixed(1)}°C（当前 ${current.temp}°C）`, sound: 'auto' });
+    }
+  }
+  if (current.temp !== null) next.temp = current.temp;
+  // 3. 每日简报（按本地日期防重）
+  const today = fmtDate(now);
+  if (cfg.notifyDailyBriefing && today !== state.lastBriefingDate && now.getHours() === cfg.briefingHour) {
+    const maxTxt = current.max != null ? `${current.max}°C` : '--';
+    const minTxt = current.min != null ? `${current.min}°C` : '--';
+    letters.push({ severity: cfg.briefingSeverity, title: '今日天气', description: `${current.weather}，${maxTxt} / ${minTxt}`, sound: 'auto' });
+    next.lastBriefingDate = today;
+  }
+  // 4. 恶劣天气预警（防刷：恢复常态才重置）
+  if (cfg.notifySevere) {
+    const severe = isSevereWeather(current.weather) ||
+      (current.temp !== null && current.temp >= cfg.heatThreshold) ||
+      (current.temp !== null && current.temp <= cfg.freezeThreshold);
+    if (severe && !state.lastSevereNotified) {
+      letters.push({ severity: cfg.severeSeverity, title: '恶劣天气来袭', description: `${current.weather}${tempTxt}`, sound: 'auto' });
+    }
+    next.lastSevereNotified = severe;
+  }
+  return { letters, next };
+}
+
+// 与 config.json 同目录（%APPDATA%\rimletter）；不用 electron（纯 Node）
+function userDataDir() {
+  return process.env.APPDATA ? path.join(process.env.APPDATA, 'rimletter') : path.join(os.homedir(), '.rimletter');
+}
+// 插件是否在 config.json 的 plugins.disabled 中（禁用后 tick 自检 → clearInterval 自退）
+function isPluginDisabled(pluginName) {
+  try {
+    const cfg = JSON.parse(fs.readFileSync(path.join(userDataDir(), 'config.json'), 'utf-8'));
+    return !!((cfg.plugins && cfg.plugins.disabled) || []).includes(pluginName);
+  } catch { return false; }
+}
+
+module.exports = async ({ api, logger }) => {}; // 加载逻辑在下一任务填充
+module.exports._test = { mapWeather, isSevereWeather, parseWttr, evaluate, fmtDate, isPluginDisabled };
