@@ -28,6 +28,7 @@ official-plugin/
 | `plugin-weather` | 天气环境事件信：天气变化 / 气温骤变 / 每日简报 / 恶劣预警 |
 | `plugin-night-watch` | 深夜提醒：每晚固定时点一封「夜深了」红信 |
 | `plugin-claude` | Claude Code 对接：授权 / 报错 / 回答完成来信 |
+| `plugin-cpu-temp` | CPU 温度信：CPU 封装 / 最高核心温度过高来信（需运行 LibreHardwareMonitor，需 RimLetter v0.3.1+） |
 
 每个插件目录内 README 含安装、配置与故障排查。
 
