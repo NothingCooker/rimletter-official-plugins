@@ -100,8 +100,9 @@ function dispatch(cfg, api, lastDoneRef, frame) {
 function sleep(ms, signal) {
   return new Promise(resolve => {
     if (signal && signal.aborted) { resolve(); return; }
-    const t = setTimeout(resolve, ms);
-    if (signal) signal.addEventListener('abort', () => { clearTimeout(t); resolve(); });
+    const onAbort = () => { clearTimeout(t); resolve(); };
+    const t = setTimeout(() => { if (signal) signal.removeEventListener('abort', onAbort); resolve(); }, ms);
+    if (signal) signal.addEventListener('abort', onAbort);
   });
 }
 
@@ -124,7 +125,7 @@ function runStream({ name, url, onFrame, logger, stopSignal }) {
       return '连接失败: ' + (e.message || e);
     }
     if (streamAbort.signal.aborted) {
-      try { res.body && res.body.cancel && res.body.cancel(); } catch { /* 忽略 */ }
+      try { res.body && res.body.cancel && res.body.cancel().catch(() => {}); } catch { /* 忽略 */ }
       return undefined;
     }
     if (!res.ok || !res.body) return 'HTTP ' + res.status;
