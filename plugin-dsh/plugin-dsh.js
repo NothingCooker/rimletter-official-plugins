@@ -130,8 +130,9 @@ function runStream({ name, url, onFrame, logger, stopSignal, WS, reconnectMs = R
         ws = null;
         resolve(err);
       };
-      sock.onopen = () => { opened = true; };
+      sock.onopen = () => { if (streamAbort.signal.aborted) return; opened = true; };
       sock.onmessage = async ev => {
+        if (streamAbort.signal.aborted) return;
         try {
           let data = ev && ev.data;
           if (data && typeof data.text === 'function') data = await data.text(); // Blob 兼容
@@ -202,10 +203,20 @@ module.exports = async ({ api, logger }) => {
     if (old) { try { old(); } catch { /* 忽略 */ } }
     reg.stop = null;
     if (!cfgRef.current.enabled) { logger.info('插件已禁用，停止连接'); return; }
-    const { host, port } = normalizeEndpoint(cfgRef.current);
+    const raw = cfgRef.current;
+    const { host, port } = normalizeEndpoint(raw);
+    if (String(raw.host || '').trim() !== host || Number(raw.port) !== port) {
+      logger.warn('dsh 地址/端口配置非法，已回退到 ' + host + ':' + port);
+    }
     const base = 'ws://' + host + ':' + port;
     const stopSignal = new AbortController();
-    const onFrame = frame => dispatch(cfgRef.current, api, lastDoneRef, frame);
+    const onFrame = frame => {
+      if (frame && frame.method === 'stream/error') {
+        logger.warn('dsh 事件流错误: ' + JSON.stringify(frame.payload || {}).slice(0, 200));
+        return;
+      }
+      dispatch(cfgRef.current, api, lastDoneRef, frame);
+    };
     const stopMux = runStream({ name: 'mux', url: base + '/api/events.mux', onFrame, logger, stopSignal: stopSignal.signal });
     const stopHost = runStream({ name: 'host', url: base + '/api/events.host', onFrame, logger, stopSignal: stopSignal.signal });
     reg.stop = () => { stopSignal.abort(); stopMux(); stopHost(); };
