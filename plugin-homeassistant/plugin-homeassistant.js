@@ -14,11 +14,14 @@ const https = require('node:https');
 const STALE_MULTIPLIER = 3;       // 缓存超过 3×刷新间隔视为断连
 const ERR_LOG_THROTTLE_MS = 60000; // 同一错误 60s 内最多记一次日志
 
-// 实体 ID → 传感器名后缀：保留 [a-z0-9_]，其余转 _，去连续/首尾下划线。
+// 实体 ID → 传感器名后缀：剥离前导 sensor. 域（通用测量域，与 ha_ 前缀冗余），
+// 保留其余 [a-z0-9_]、其余转 _，去连续/首尾下划线；binary_sensor. 等语义域保留以区分开关量。
 // 'sensor.Living Room Temp' → 'living_room_temp'
+// 'binary_sensor.front_door' → 'binary_sensor_front_door'
 function sanitize(entityId) {
   return String(entityId || '')
     .toLowerCase()
+    .replace(/^sensor\./, '')
     .replace(/[^a-z0-9_]/g, '_')
     .replace(/_+/g, '_')
     .replace(/^_+|_+$/g, '');
