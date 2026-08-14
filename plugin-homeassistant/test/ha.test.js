@@ -8,6 +8,7 @@ test('sanitize: 实体 ID → 传感器名后缀', () => {
   assert.equal(sanitize('sensor.living_room_temperature'), 'living_room_temperature');
   assert.equal(sanitize('sensor.Living Room Temp'), 'living_room_temp');
   assert.equal(sanitize('binary_sensor.front_door'), 'binary_sensor_front_door');
+  assert.equal(sanitize('Sensor.Temp'), 'temp');       // 大写域也剥离（剥离须在 lowercase 之后）
   assert.equal(sanitize(''), '');
 });
 
@@ -64,6 +65,11 @@ test('fetchHaStates: HTTP 错误抛错', async () => {
   await assert.rejects(() => fetchHaStates(fake, { haUrl: 'http://x', token: 't', watchSet: new Set() }));
 });
 
+test('fetchHaStates: 非数组响应抛错', async () => {
+  const fake = async () => ({ ok: true, status: 200, json: async () => ({}) });
+  await assert.rejects(() => fetchHaStates(fake, { haUrl: 'http://x', token: 't', watchSet: new Set() }));
+});
+
 test('fetchHaStates: 请求带 Bearer token 头', async () => {
   let captured;
   const fake = async (url, opts) => { captured = opts.headers; return { ok: true, status: 200, json: async () => [] }; };
@@ -76,4 +82,8 @@ test('pickFetch: https + verifySsl=false → insecureFetch；否则用注入实�
   assert.equal(pickFetch(fakeFetch, false, 'https://ha:8123'), _test.insecureFetch);
   assert.equal(pickFetch(fakeFetch, true, 'https://ha:8123'), fakeFetch);
   assert.equal(pickFetch(fakeFetch, false, 'http://ha:8123'), fakeFetch);
+});
+
+test('pickFetch: fetchImpl 为空时回退全局 fetch', () => {
+  assert.equal(pickFetch(null, true, 'http://ha:8123'), globalThis.fetch);
 });
