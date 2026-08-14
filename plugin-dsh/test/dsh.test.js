@@ -91,3 +91,35 @@ test('mapFrame: host/agent-error → 报错信', () => {
   assert.equal(l.title, 'dsh 报错');
   assert.match(l.description, /provider 5xx/);
 });
+
+test('mapFrame: enabled=false → null', () => {
+  assert.equal(mapFrame({ ...DEFAULT_CFG, enabled: false }, approvalFrame()), null);
+  assert.equal(mapFrame({ ...DEFAULT_CFG, enabled: false }, doneFrame()), null);
+});
+
+test('mapFrame: notifyApproval=false → null', () => {
+  assert.equal(mapFrame({ ...DEFAULT_CFG, notifyApproval: false }, approvalFrame()), null);
+});
+
+test('mapFrame: notifyDone=false → null', () => {
+  assert.equal(mapFrame({ ...DEFAULT_CFG, notifyDone: false }, doneFrame()), null);
+});
+
+test('mapFrame: notifyError=false → 报错帧 null', () => {
+  assert.equal(mapFrame({ ...DEFAULT_CFG, notifyError: false }, errorTurnFrame()), null);
+  assert.equal(mapFrame({ ...DEFAULT_CFG, notifyError: false }, agentErrorFrame()), null);
+});
+
+test('mapFrame: turn/end 其他 kind → null', () => {
+  for (const kind of ['aborted', 'blocked', 'max-tokens', 'interrupted']) {
+    const frame = { ...doneFrame() };
+    frame.payload.event.data.reason = { kind };
+    assert.equal(mapFrame(DEFAULT_CFG, frame), null, kind);
+  }
+});
+
+test('mapFrame: 无关帧 → null', () => {
+  assert.equal(mapFrame(DEFAULT_CFG, { method: 'session/subscribed', payload: {} }), null);
+  assert.equal(mapFrame(DEFAULT_CFG, { method: 'session/event', payload: { event: { type: 'tool/call', data: {} } } }), null);
+  assert.equal(mapFrame(DEFAULT_CFG, { method: 'stream/error', payload: { error: {} } }), null);
+});
