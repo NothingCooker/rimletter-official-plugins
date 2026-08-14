@@ -1,9 +1,10 @@
 'use strict';
+const http = require('node:http');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { _test } = require('../plugin-dsh.js');
 
-const { summarize, normalizeEndpoint, mapFrame, dispatch } = _test;
+const { summarize, normalizeEndpoint, mapFrame, dispatch, runStream } = _test;
 
 test('summarize: 折叠空白并截断', () => {
   assert.equal(summarize('  a\n  b  c ', 5), 'a b c');
@@ -154,4 +155,39 @@ test('dispatch: 报错帧不受完成信防抖影响', () => {
   const ok = dispatch(DEFAULT_CFG, { letter: l => sent.push(l) }, last, agentErrorFrame());
   assert.equal(ok, true);
   assert.equal(sent.length, 1);
+});
+
+test('runStream: 读取本地 SSE 帧', async () => {
+  const frames = [];
+  let resRef = null;
+  let connected = false;
+  const server = http.createServer((req, res) => {
+    connected = true;
+    resRef = res;
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  const stopSignal = new AbortController();
+  const stop = runStream({
+    name: 'test',
+    url: 'http://127.0.0.1:' + port + '/api/events.mux',
+    onFrame: f => frames.push(f),
+    logger: { warn: () => {}, info: () => {} },
+    stopSignal: stopSignal.signal
+  });
+  const deadline = Date.now() + 2000;
+  while (!connected && Date.now() < deadline) await new Promise(r => setTimeout(r, 20));
+  assert.ok(connected, '连接未建立');
+  resRef.write('data: ' + JSON.stringify({ method: 'approval/requested', payload: { toolName: 'Bash' } }) + '\n\n');
+  resRef.write('data: ' + JSON.stringify({ method: 'host/agent-error', payload: { message: 'x' } }) + '\n\n');
+  const waitUntil = Date.now() + 2000;
+  while (frames.length < 2 && Date.now() < waitUntil) await new Promise(r => setTimeout(r, 20));
+  stop();
+  stopSignal.abort();
+  server.closeAllConnections();
+  await new Promise(r => server.close(r));
+  assert.equal(frames.length, 2);
+  assert.equal(frames[0].method, 'approval/requested');
+  assert.equal(frames[1].method, 'host/agent-error');
 });
