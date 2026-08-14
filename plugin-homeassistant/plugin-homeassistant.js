@@ -4,7 +4,7 @@
 //   1. 接收 HA 通知：HA 侧 rest_command POST 到 RimLetter /letter（配置里「复制 rest_command YAML」生成模板）
 //   2. 实体监控：轮询 HA 实体状态，注册成 ha_* 传感器，进 RimLetter 规则引擎告警
 //
-// 需 RimLetter v0.6.0+（api.host 局域网支持，见设置 → 常规 → API 绑定地址）。
+// 需 RimLetter v0.5.1+（api.host 局域网支持，见设置 → 常规 → API 绑定地址）。
 // ⚠ 测试版：功能与边界仍在验证，欢迎反馈 bug：
 //   https://github.com/NothingCooker/rimletter-official-plugins/issues
 'use strict';

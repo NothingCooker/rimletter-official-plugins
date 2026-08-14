@@ -3,7 +3,7 @@
 > ⚠ **测试版**：功能与边界仍在验证，欢迎反馈 bug —— [GitHub Issues](https://github.com/NothingCooker/rimletter-official-plugins/issues)
 
 把 Home Assistant 接进 RimLetter：HA 通知滑入屏幕右侧变成环世界风格的信，HA 实体接入规则引擎告警。
-需 **RimLetter v0.6.0+**（局域网能力依赖 `api.host`）。
+需 **RimLetter v0.5.1+**（局域网能力依赖 `api.host`）。
 
 ## 功能
 
