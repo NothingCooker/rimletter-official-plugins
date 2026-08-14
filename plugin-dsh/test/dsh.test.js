@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { _test } = require('../plugin-dsh.js');
 
-const { summarize, normalizeEndpoint, mapFrame } = _test;
+const { summarize, normalizeEndpoint, mapFrame, dispatch } = _test;
 
 test('summarize: 折叠空白并截断', () => {
   assert.equal(summarize('  a\n  b  c ', 5), 'a b c');
@@ -122,4 +122,36 @@ test('mapFrame: 无关帧 → null', () => {
   assert.equal(mapFrame(DEFAULT_CFG, { method: 'session/subscribed', payload: {} }), null);
   assert.equal(mapFrame(DEFAULT_CFG, { method: 'session/event', payload: { event: { type: 'tool/call', data: {} } } }), null);
   assert.equal(mapFrame(DEFAULT_CFG, { method: 'stream/error', payload: { error: {} } }), null);
+});
+
+test('dispatch: 正常发信并返回 true', () => {
+  const sent = [];
+  const ok = dispatch(DEFAULT_CFG, { letter: l => sent.push(l) }, { last: 0 }, approvalFrame());
+  assert.equal(ok, true);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].title, 'dsh 需要你的授权');
+});
+
+test('dispatch: 完成信在防抖窗口内被跳过', () => {
+  const sent = [];
+  const last = { last: Date.now() };
+  const ok = dispatch(DEFAULT_CFG, { letter: l => sent.push(l) }, last, doneFrame());
+  assert.equal(ok, false);
+  assert.equal(sent.length, 0);
+});
+
+test('dispatch: 完成信防抖后恢复', () => {
+  const sent = [];
+  const last = { last: Date.now() - 10000 };
+  const ok = dispatch(DEFAULT_CFG, { letter: l => sent.push(l) }, last, doneFrame());
+  assert.equal(ok, true);
+  assert.equal(sent.length, 1);
+});
+
+test('dispatch: 报错帧不受完成信防抖影响', () => {
+  const sent = [];
+  const last = { last: Date.now() };
+  const ok = dispatch(DEFAULT_CFG, { letter: l => sent.push(l) }, last, agentErrorFrame());
+  assert.equal(ok, true);
+  assert.equal(sent.length, 1);
 });

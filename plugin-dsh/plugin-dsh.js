@@ -77,5 +77,25 @@ function mapFrame(cfg, frame) {
   return null;
 }
 
+// 是否「完成回答」帧（用于防抖）
+function isDoneTurnEnd(frame) {
+  if (!frame || frame.method !== 'session/event') return false;
+  const ev = (frame.payload && frame.payload.event) || {};
+  return ev.type === 'turn/end' && !!(ev.data && ev.data.reason && ev.data.reason.kind === 'completed');
+}
+
+// 发信分派：完成信防抖在此做（插件进程常驻内存）；返回是否真的发了信
+function dispatch(cfg, api, lastDoneRef, frame) {
+  const letter = mapFrame(cfg, frame);
+  if (!letter) return false;
+  if (isDoneTurnEnd(frame)) {
+    const now = Date.now();
+    if (now - lastDoneRef.last < cfg.doneDebounceMs) return false;
+    lastDoneRef.last = now;
+  }
+  api.letter(letter);
+  return true;
+}
+
 // 供单测导出（实现过程中逐步填充）
-module.exports._test = { summarize, normalizeEndpoint, mapFrame, DEFAULT_PORT };
+module.exports._test = { summarize, normalizeEndpoint, mapFrame, isDoneTurnEnd, dispatch, DEFAULT_PORT };
