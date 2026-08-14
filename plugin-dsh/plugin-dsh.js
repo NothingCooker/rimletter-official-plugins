@@ -32,5 +32,50 @@ function normalizeEndpoint(cfg) {
   return { host, port };
 }
 
+// 把 SSE 帧映射成信；cfg 为插件配置（已合并默认值）；frame 为解析后的 {type, method, payload}
+function mapFrame(cfg, frame) {
+  if (!cfg.enabled) return null;
+  const method = frame && frame.method;
+  if (method === 'approval/requested') {
+    if (!cfg.notifyApproval) return null;
+    const p = frame.payload || {};
+    const tool = String(p.toolName || '').trim();
+    const reason = summarize(p.reason, 60);
+    const desc = (tool ? '等待你授权执行工具：' + tool : 'dsh 正在等待你的授权') + (reason ? '（' + reason + '）' : '');
+    return { severity: cfg.approvalSeverity, title: 'dsh 需要你的授权', description: desc, sound: 'auto' };
+  }
+  if (method === 'session/event') {
+    const ev = (frame.payload && frame.payload.event) || {};
+    if (ev.type !== 'turn/end') return null;
+    const reason = ((ev.data || {}).reason) || {};
+    if (reason.kind === 'completed') {
+      if (!cfg.notifyDone) return null;
+      return { severity: cfg.doneSeverity, title: 'dsh 完成回答', description: 'dsh 完成一次回答', sound: 'auto' };
+    }
+    if (reason.kind === 'error') {
+      if (!cfg.notifyError) return null;
+      const err = reason.error || {};
+      return {
+        severity: cfg.errorSeverity,
+        title: 'dsh 报错',
+        description: summarize(err.message || err.code, 120) || 'dsh 运行出错',
+        sound: 'auto'
+      };
+    }
+    return null;
+  }
+  if (method === 'host/agent-error') {
+    if (!cfg.notifyError) return null;
+    const p = frame.payload || {};
+    return {
+      severity: cfg.errorSeverity,
+      title: 'dsh 报错',
+      description: summarize(p.message, 120) || 'dsh 运行出错',
+      sound: 'auto'
+    };
+  }
+  return null;
+}
+
 // 供单测导出（实现过程中逐步填充）
-module.exports._test = { summarize, normalizeEndpoint, DEFAULT_PORT };
+module.exports._test = { summarize, normalizeEndpoint, mapFrame, DEFAULT_PORT };

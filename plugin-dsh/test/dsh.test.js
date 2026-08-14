@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { _test } = require('../plugin-dsh.js');
 
-const { summarize, normalizeEndpoint } = _test;
+const { summarize, normalizeEndpoint, mapFrame } = _test;
 
 test('summarize: 折叠空白并截断', () => {
   assert.equal(summarize('  a\n  b  c ', 5), 'a b c');
@@ -21,4 +21,73 @@ test('normalizeEndpoint: 非法端口/地址兜底', () => {
   assert.equal(normalizeEndpoint({ host: '127.0.0.1', port: 0 }).port, 3080);
   assert.equal(normalizeEndpoint({ host: '127.0.0.1', port: 99999 }).port, 3080);
   assert.equal(normalizeEndpoint({ host: '   ', port: 3080 }).host, '127.0.0.1');
+});
+
+const DEFAULT_CFG = {
+  enabled: true,
+  host: '127.0.0.1',
+  port: 3080,
+  notifyApproval: true,
+  notifyDone: true,
+  notifyError: true,
+  approvalSeverity: 'ThreatSmall',
+  doneSeverity: 'PositiveEvent',
+  errorSeverity: 'NegativeEvent',
+  doneDebounceMs: 8000
+};
+
+const approvalFrame = (toolName = 'bash', reason) => ({
+  type: 'server-request', rpcId: 'r1', method: 'approval/requested',
+  payload: { sessionId: 's1', approvalId: 'a1', toolName, reason }
+});
+const doneFrame = () => ({
+  type: 'server-request', rpcId: 'r1', method: 'session/event',
+  payload: { sessionId: 's1', event: { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } } }
+});
+const errorTurnFrame = (message = ' 5xx\n  from api ', code = 'server_error') => ({
+  type: 'server-request', rpcId: 'r1', method: 'session/event',
+  payload: { sessionId: 's1', event: { type: 'turn/end', data: { turn: 1, reason: { kind: 'error', error: { message, code } } } } }
+});
+const agentErrorFrame = (message = 'provider 5xx') => ({
+  type: 'server-request', rpcId: 'r1', method: 'host/agent-error',
+  payload: { sessionId: 's1', message }
+});
+
+test('mapFrame: approval/requested → 授权信', () => {
+  const l = mapFrame(DEFAULT_CFG, approvalFrame('Bash'));
+  assert.equal(l.severity, 'ThreatSmall');
+  assert.equal(l.title, 'dsh 需要你的授权');
+  assert.match(l.description, /Bash/);
+  assert.equal(l.sound, 'auto');
+});
+
+test('mapFrame: approval/requested 带 reason → 描述含 reason', () => {
+  const l = mapFrame(DEFAULT_CFG, approvalFrame('bash', '高危命令'));
+  assert.match(l.description, /高危命令/);
+});
+
+test('mapFrame: turn/end completed → 完成信', () => {
+  const l = mapFrame(DEFAULT_CFG, doneFrame());
+  assert.equal(l.severity, 'PositiveEvent');
+  assert.equal(l.title, 'dsh 完成回答');
+  assert.equal(l.sound, 'auto');
+});
+
+test('mapFrame: turn/end error → 报错信（描述取 message）', () => {
+  const l = mapFrame(DEFAULT_CFG, errorTurnFrame());
+  assert.equal(l.severity, 'NegativeEvent');
+  assert.equal(l.title, 'dsh 报错');
+  assert.ok(l.description.startsWith('5xx from api'));
+});
+
+test('mapFrame: turn/end error 无 message → 描述取 code', () => {
+  const l = mapFrame(DEFAULT_CFG, errorTurnFrame('', 'rate_limit'));
+  assert.equal(l.description, 'rate_limit');
+});
+
+test('mapFrame: host/agent-error → 报错信', () => {
+  const l = mapFrame(DEFAULT_CFG, agentErrorFrame());
+  assert.equal(l.severity, 'NegativeEvent');
+  assert.equal(l.title, 'dsh 报错');
+  assert.match(l.description, /provider 5xx/);
 });
