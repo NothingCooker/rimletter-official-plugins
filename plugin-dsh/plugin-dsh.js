@@ -1,5 +1,5 @@
 // plugin-dsh.js — DeepSeek Harness（dsh）对接插件（RimLetter）
-// 直连 dsh web 的两条 SSE 事件流（/api/events.mux + /api/events.host），
+// 直连 dsh web 的两条 WebSocket 事件流（/api/events.mux + /api/events.host），
 // 把 授权 / 报错 / 回答完成 三类事件映射成 RimWorld 风格的信。
 // 无需钩子、无需监听器：dsh 未运行时自动重连。
 'use strict';
@@ -32,7 +32,7 @@ function normalizeEndpoint(cfg) {
   return { host, port };
 }
 
-// 把 SSE 帧映射成信；cfg 为插件配置（已合并默认值）；frame 为解析后的 {type, method, payload}
+// 把事件帧映射成信；cfg 为插件配置（已合并默认值）；frame 为解析后的 {type, method, payload}
 function mapFrame(cfg, frame) {
   if (!cfg.enabled) return null;
   const method = frame && frame.method;
@@ -131,9 +131,9 @@ function runStream({ name, url, onFrame, logger, stopSignal, WS }) {
         resolve(err);
       };
       sock.onopen = () => {};
-      sock.onmessage = ev => {
+      sock.onmessage = async ev => {
         let data = ev && ev.data;
-        if (data && typeof data.text === 'function') data = data.text(); // Blob 兼容
+        if (data && typeof data.text === 'function') data = await data.text(); // Blob 兼容（async）
         if (typeof data !== 'string') return;
         let frame;
         try { frame = JSON.parse(data); } catch (e) { logger.warn(name + ' 帧解析失败: ' + e.message); return; }
@@ -205,7 +205,7 @@ module.exports = async ({ api, logger }) => {
     const stopMux = runStream({ name: 'mux', url: base + '/api/events.mux', onFrame, logger, stopSignal: stopSignal.signal });
     const stopHost = runStream({ name: 'host', url: base + '/api/events.host', onFrame, logger, stopSignal: stopSignal.signal });
     reg.stop = () => { stopSignal.abort(); stopMux(); stopHost(); };
-    logger.info('dsh SSE 连接已启动 base=' + base);
+    logger.info('dsh WebSocket 连接已启动 base=' + base);
   }
 
   restart();
