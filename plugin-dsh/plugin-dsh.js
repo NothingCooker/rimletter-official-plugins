@@ -108,62 +108,49 @@ function sleep(ms, signal) {
 
 // ---------- 连接层 ----------
 
-// 单条 SSE 连接循环：连上→逐帧回调→断/错→指数退避重连；stop() 终止
-// stopSignal.abort() 会同时中止进行中的 fetch 与 sleep。
-function runStream({ name, url, onFrame, logger, stopSignal }) {
+// 单条 WebSocket 连接循环：连上→逐帧回调→断/错→指数退避重连；stop() 终止
+// stopSignal.abort() 会中止进行中的连接与 sleep。WS 可注入（默认全局 WebSocket）便于测试。
+function runStream({ name, url, onFrame, logger, stopSignal, WS }) {
+  const WSImpl = WS || global.WebSocket;
   const streamAbort = new AbortController();
-  let reader = null;
+  let ws = null;
   const onAbort = () => streamAbort.abort();
   stopSignal.addEventListener('abort', onAbort);
 
-  async function connectOnce() {
-    let res;
-    try {
-      res = await fetch(url, { signal: streamAbort.signal });
-    } catch (e) {
-      if (streamAbort.signal.aborted) return undefined;
-      return '连接失败: ' + (e.message || e);
-    }
-    if (streamAbort.signal.aborted) {
-      try { res.body && res.body.cancel && res.body.cancel().catch(() => {}); } catch { /* 忽略 */ }
-      return undefined;
-    }
-    if (!res.ok || !res.body) return 'HTTP ' + res.status;
-    reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buf = '';
-    try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        let idx;
-        while ((idx = buf.indexOf('\n')) >= 0) {
-          const line = buf.slice(0, idx); buf = buf.slice(idx + 1);
-          const trimmed = line.replace(/\r$/, '');
-          if (!trimmed.startsWith('data:')) continue;
-          const data = trimmed.slice(5).trim();
-          if (!data) continue;
-          let frame;
-          try { frame = JSON.parse(data); } catch (e) { logger.warn(name + ' 帧解析失败: ' + e.message); continue; }
-          try { onFrame(frame); } catch (e) { logger.warn(name + ' 处理帧出错: ' + (e.message || e)); }
-        }
-      }
-    } catch (e) {
-      if (streamAbort.signal.aborted) return undefined;
-      return '流中断: ' + (e.message || e);
-    } finally {
-      const r = reader;
-      reader = null;
-      if (r) { try { r.cancel().catch(() => {}); } catch { /* 忽略 */ } }
-    }
-    return null; // 正常结束
+  // 打开一次连接并持续接收，直到关闭/出错；resolve 错误串 / null（正常结束）/ undefined（被 stop 终止）
+  function openOnce() {
+    return new Promise(resolve => {
+      let sock;
+      try { sock = new WSImpl(url); }
+      catch (e) { resolve('连接失败: ' + (e.message || e)); return; }
+      ws = sock;
+      const finish = err => {
+        if (ws !== sock) return; // 已被新连接或 stop 取代
+        ws = null;
+        try { sock.close(); } catch { /* 忽略 */ }
+        resolve(err);
+      };
+      sock.onopen = () => {};
+      sock.onmessage = ev => {
+        let data = ev && ev.data;
+        if (data && typeof data.text === 'function') data = data.text(); // Blob 兼容
+        if (typeof data !== 'string') return;
+        let frame;
+        try { frame = JSON.parse(data); } catch (e) { logger.warn(name + ' 帧解析失败: ' + e.message); return; }
+        try { onFrame(frame); } catch (e) { logger.warn(name + ' 处理帧出错: ' + (e.message || e)); }
+      };
+      sock.onerror = () => {}; // onerror 后必有 onclose
+      sock.onclose = ev => {
+        if (streamAbort.signal.aborted) { finish(undefined); return; }
+        finish('连接结束' + (ev && typeof ev.code === 'number' ? ' code=' + ev.code : ''));
+      };
+    });
   }
 
   (async function loop() {
     let attempt = 0;
     while (!streamAbort.signal.aborted) {
-      const err = await connectOnce();
+      const err = await openOnce();
       if (streamAbort.signal.aborted) break;
       if (!err) attempt = 0; // 曾成功连上 → 重置退避
       attempt++;
@@ -176,7 +163,7 @@ function runStream({ name, url, onFrame, logger, stopSignal }) {
 
   return function stop() {
     streamAbort.abort();
-    if (reader) { try { reader.cancel().catch(() => {}); } catch { /* 忽略 */ } }
+    if (ws) { try { ws.close(); } catch { /* 忽略 */ } }
     stopSignal.removeEventListener('abort', onAbort);
   };
 }
@@ -212,7 +199,7 @@ module.exports = async ({ api, logger }) => {
     reg.stop = null;
     if (!cfgRef.current.enabled) { logger.info('插件已禁用，停止连接'); return; }
     const { host, port } = normalizeEndpoint(cfgRef.current);
-    const base = 'http://' + host + ':' + port;
+    const base = 'ws://' + host + ':' + port;
     const stopSignal = new AbortController();
     const onFrame = frame => dispatch(cfgRef.current, api, lastDoneRef, frame);
     const stopMux = runStream({ name: 'mux', url: base + '/api/events.mux', onFrame, logger, stopSignal: stopSignal.signal });

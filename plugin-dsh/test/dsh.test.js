@@ -1,5 +1,6 @@
 'use strict';
 const http = require('node:http');
+const crypto = require('node:crypto');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { _test } = require('../plugin-dsh.js');
@@ -157,35 +158,57 @@ test('dispatch: 报错帧不受完成信防抖影响', () => {
   assert.equal(sent.length, 1);
 });
 
-test('runStream: 读取本地 SSE 帧', async () => {
-  const frames = [];
-  let resRef = null;
-  let connected = false;
-  const server = http.createServer((req, res) => {
-    connected = true;
-    resRef = res;
-    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+// 极简 WebSocket 服务器：完成一次握手；send() 发文本帧（服务端→客户端，不掩码）
+const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+function createWsServer() {
+  return new Promise(resolve => {
+    const server = http.createServer();
+    let sockRef = null;
+    let resolveConnected;
+    const connected = new Promise(r => { resolveConnected = r; });
+    server.on('upgrade', (req, socket) => {
+      sockRef = socket;
+      const accept = crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + WS_GUID).digest('base64');
+      socket.write(
+        'HTTP/1.1 101 Switching Protocols\r\n' +
+        'Upgrade: websocket\r\n' +
+        'Connection: Upgrade\r\n' +
+        'Sec-WebSocket-Accept: ' + accept + '\r\n\r\n'
+      );
+      resolveConnected();
+    });
+    const send = payload => {
+      const buf = Buffer.from(payload);
+      const header = buf.length < 126
+        ? Buffer.from([0x81, buf.length])
+        : Buffer.from([0x81, 126, (buf.length >> 8) & 0xff, buf.length & 0xff]);
+      sockRef.write(Buffer.concat([header, buf]));
+    };
+    // 直接销毁升级后的 socket：不响应 close 帧时，closeAllConnections 不会关闭 WS 连接，server.close() 会一直挂起
+    const close = () => { if (sockRef) { try { sockRef.destroy(); } catch { /* 忽略 */ } } };
+    server.listen(0, '127.0.0.1', () => resolve({ server, send, connected, close, port: server.address().port }));
   });
-  await new Promise(r => server.listen(0, '127.0.0.1', r));
-  const port = server.address().port;
+}
+
+test('runStream: 读取 WebSocket 帧', async () => {
+  const frames = [];
+  const { server, send, connected, close, port } = await createWsServer();
   const stopSignal = new AbortController();
   const stop = runStream({
     name: 'test',
-    url: 'http://127.0.0.1:' + port + '/api/events.mux',
+    url: 'ws://127.0.0.1:' + port + '/api/events.mux',
     onFrame: f => frames.push(f),
     logger: { warn: () => {}, info: () => {} },
     stopSignal: stopSignal.signal
   });
-  const deadline = Date.now() + 2000;
-  while (!connected && Date.now() < deadline) await new Promise(r => setTimeout(r, 20));
-  assert.ok(connected, '连接未建立');
-  resRef.write('data: ' + JSON.stringify({ method: 'approval/requested', payload: { toolName: 'Bash' } }) + '\n\n');
-  resRef.write('data: ' + JSON.stringify({ method: 'host/agent-error', payload: { message: 'x' } }) + '\n\n');
+  await connected;
+  send(JSON.stringify({ method: 'approval/requested', payload: { toolName: 'Bash' } }));
+  send(JSON.stringify({ method: 'host/agent-error', payload: { message: 'x' } }));
   const waitUntil = Date.now() + 2000;
   while (frames.length < 2 && Date.now() < waitUntil) await new Promise(r => setTimeout(r, 20));
   stop();
   stopSignal.abort();
-  server.closeAllConnections();
+  close();
   await new Promise(r => server.close(r));
   assert.equal(frames.length, 2);
   assert.equal(frames[0].method, 'approval/requested');

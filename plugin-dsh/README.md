@@ -4,11 +4,11 @@ RimLetter 与 DeepSeek Harness 联动：dsh 需要你授权、报错、或完成
 
 ## 前提
 
-先运行 dsh Web：`dsh web`（默认 `http://127.0.0.1:3080`）。插件直连它的 SSE 事件流，dsh 未运行时插件会自动重试、连上即恢复。
+先运行 dsh Web：`dsh web`（默认 `http://127.0.0.1:3080`）。插件直连它的 WebSocket 事件流，dsh 未运行时插件会自动重试、连上即恢复。
 
 ## 效果
 
-| 事件（dsh SSE 事件流） | 信标题 | 默认紧急度 |
+| 事件（dsh WebSocket 事件流） | 信标题 | 默认紧急度 |
 |---|---|---|
 | 需要授权（approval/requested） | dsh 需要你的授权 | ThreatSmall |
 | 报错（turn/end error / host agent-error） | dsh 报错 | NegativeEvent |
@@ -34,7 +34,7 @@ RimLetter 与 DeepSeek Harness 联动：dsh 需要你授权、报错、或完成
 
 ## 工作方式（简要）
 
-- 插件启动 → 直连 dsh 的两条 SSE 事件流（`/api/events.mux` 与 `/api/events.host`，`127.0.0.1` 免鉴权）。
+- 插件启动 → 直连 dsh 的两条 WebSocket 事件流（`/api/events.mux` 与 `/api/events.host`，`127.0.0.1` 免鉴权）。
 - 解析帧 → 映射成信 → `api.letter()` 播报；完成信受防抖限制。
 - dsh 未运行 / 中途断开 → 自动重连（5s→30s 退避封顶），连上即恢复。
 
