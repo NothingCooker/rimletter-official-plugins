@@ -4,6 +4,7 @@
     { "id": "weather", "name": "天气信", "desc": "天气变化/气温骤变/每日简报/恶劣天气预警", "author": "NothingCooker", "file": "plugin-weather/plugin-weather.js", "version": "1.0.0" },
     { "id": "night-watch", "name": "深夜提醒", "desc": "每晚固定时点一封「夜深了」红信", "author": "NothingCooker", "file": "plugin-night-watch/plugin-night-watch.js", "version": "1.0.0" },
     { "id": "claude", "name": "Claude Code 对接", "desc": "授权/报错/回答完成来信", "author": "NothingCooker", "file": "plugin-claude/plugin-claude.js", "version": "1.0.0" },
+    { "id": "dsh", "name": "DeepSeek Harness 对接", "desc": "授权/报错/回答完成来信（需运行 dsh web）", "author": "NothingCooker", "file": "plugin-dsh/plugin-dsh.js", "version": "1.0.0" },
     { "id": "cpu-temp", "name": "CPU 温度信", "desc": "CPU 温度/最高核心过高来信（需运行 LibreHardwareMonitor）", "author": "NothingCooker", "file": "plugin-cpu-temp/plugin-cpu-temp.js", "version": "1.0.0" },
     { "id": "homeassistant", "name": "Home Assistant 集成（测试版）", "desc": "接收 HA 通知来信 + HA 实体监控（测试版，欢迎反馈 bug）反馈:https://github.com/NothingCooker/rimletter-official-plugins/issues", "author": "NothingCooker", "file": "plugin-homeassistant/plugin-homeassistant.js", "version": "0.1.0-beta" }
   ]
