@@ -158,14 +158,14 @@ test('dispatch: 报错帧不受完成信防抖影响', () => {
   assert.equal(sent.length, 1);
 });
 
-// 极简 WebSocket 服务器：完成一次握手；send() 发文本帧（服务端→客户端，不掩码）
+// 极简 WebSocket 服务器：完成握手；send() 发文本帧（服务端→客户端，不掩码）；支持多连接（断线重连）
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 function createWsServer() {
   return new Promise(resolve => {
     const server = http.createServer();
     let sockRef = null;
-    let resolveConnected;
-    const connected = new Promise(r => { resolveConnected = r; });
+    const watchers = [];
+    const whenConnected = () => new Promise(r => watchers.push(r));
     server.on('upgrade', (req, socket) => {
       sockRef = socket;
       const accept = crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + WS_GUID).digest('base64');
@@ -175,7 +175,8 @@ function createWsServer() {
         'Connection: Upgrade\r\n' +
         'Sec-WebSocket-Accept: ' + accept + '\r\n\r\n'
       );
-      resolveConnected();
+      const w = watchers.shift();
+      if (w) w();
     });
     const send = payload => {
       const buf = Buffer.from(payload);
@@ -184,9 +185,9 @@ function createWsServer() {
         : Buffer.from([0x81, 126, (buf.length >> 8) & 0xff, buf.length & 0xff]);
       sockRef.write(Buffer.concat([header, buf]));
     };
-    // 直接销毁升级后的 socket：不响应 close 帧时，closeAllConnections 不会关闭 WS 连接，server.close() 会一直挂起
+    // 直接销毁当前 socket：不响应 close 帧时 closeAllConnections 不会关闭 WS 连接，server.close() 会挂起
     const close = () => { if (sockRef) { try { sockRef.destroy(); } catch { /* 忽略 */ } } };
-    server.listen(0, '127.0.0.1', () => resolve({ server, send, connected, close, port: server.address().port }));
+    server.listen(0, '127.0.0.1', () => resolve({ server, send, connected: whenConnected(), whenConnected, close, port: server.address().port }));
   });
 }
 
@@ -211,6 +212,41 @@ test('runStream: 读取 WebSocket 帧', async () => {
   close();
   await new Promise(r => server.close(r));
   assert.equal(frames.length, 2);
+  assert.equal(frames[0].method, 'approval/requested');
+  assert.equal(frames[1].method, 'host/agent-error');
+});
+
+async function waitFor(cond, timeout = 2000) {
+  const end = Date.now() + timeout;
+  while (!cond() && Date.now() < end) await new Promise(r => setTimeout(r, 20));
+  assert.ok(cond(), 'condition not met');
+}
+
+test('runStream: 断线后自动重连', async () => {
+  const frames = [];
+  const { server, send, connected, whenConnected, close, port } = await createWsServer();
+  const stopSignal = new AbortController();
+  const stop = runStream({
+    name: 'test',
+    url: 'ws://127.0.0.1:' + port + '/api/events.mux',
+    onFrame: f => frames.push(f),
+    logger: { warn: () => {}, info: () => {} },
+    stopSignal: stopSignal.signal,
+    reconnectMs: 50,
+    maxReconnectMs: 100
+  });
+  await connected;
+  send(JSON.stringify({ method: 'approval/requested', payload: { toolName: 'Bash' } }));
+  await waitFor(() => frames.length === 1);
+  const c2 = whenConnected(); // 先登记下一次升级，再断开
+  close();
+  await c2;
+  send(JSON.stringify({ method: 'host/agent-error', payload: { message: 'x' } }));
+  await waitFor(() => frames.length === 2);
+  stop();
+  stopSignal.abort();
+  close();
+  await new Promise(r => server.close(r));
   assert.equal(frames[0].method, 'approval/requested');
   assert.equal(frames[1].method, 'host/agent-error');
 });

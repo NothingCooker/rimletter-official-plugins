@@ -50,4 +50,4 @@ RimLetter 与 DeepSeek Harness 联动：dsh 需要你授权、报错、或完成
 
 ## 支持版本
 
-- RimLetter v0.2.5+
+- RimLetter v0.2.5+（需 Electron 43 / Node ≥21，内置全局 WebSocket 客户端）

@@ -109,40 +109,44 @@ function sleep(ms, signal) {
 // ---------- 连接层 ----------
 
 // 单条 WebSocket 连接循环：连上→逐帧回调→断/错→指数退避重连；stop() 终止
-// stopSignal.abort() 会中止进行中的连接与 sleep。WS 可注入（默认全局 WebSocket）便于测试。
-function runStream({ name, url, onFrame, logger, stopSignal, WS }) {
+// stopSignal.abort() 会中止进行中的连接与 sleep。WS/重连间隔可注入（默认全局 WebSocket / RECONNECT_MS）便于测试。
+function runStream({ name, url, onFrame, logger, stopSignal, WS, reconnectMs = RECONNECT_MS, maxReconnectMs = MAX_RECONNECT_MS }) {
   const WSImpl = WS || global.WebSocket;
   const streamAbort = new AbortController();
   let ws = null;
   const onAbort = () => streamAbort.abort();
   stopSignal.addEventListener('abort', onAbort);
 
-  // 打开一次连接并持续接收，直到关闭/出错；resolve 错误串 / null（正常结束）/ undefined（被 stop 终止）
+  // 打开一次连接并持续接收，直到关闭/出错；resolve 错误串 / null（曾连上后断开）/ undefined（被 stop 终止）
   function openOnce() {
     return new Promise(resolve => {
       let sock;
+      let opened = false;
       try { sock = new WSImpl(url); }
       catch (e) { resolve('连接失败: ' + (e.message || e)); return; }
       ws = sock;
       const finish = err => {
         if (ws !== sock) return; // 已被新连接或 stop 取代
         ws = null;
-        try { sock.close(); } catch { /* 忽略 */ }
         resolve(err);
       };
-      sock.onopen = () => {};
+      sock.onopen = () => { opened = true; };
       sock.onmessage = async ev => {
-        let data = ev && ev.data;
-        if (data && typeof data.text === 'function') data = await data.text(); // Blob 兼容（async）
-        if (typeof data !== 'string') return;
-        let frame;
-        try { frame = JSON.parse(data); } catch (e) { logger.warn(name + ' 帧解析失败: ' + e.message); return; }
-        try { onFrame(frame); } catch (e) { logger.warn(name + ' 处理帧出错: ' + (e.message || e)); }
+        try {
+          let data = ev && ev.data;
+          if (data && typeof data.text === 'function') data = await data.text(); // Blob 兼容
+          if (typeof data !== 'string') return;
+          let frame;
+          try { frame = JSON.parse(data); } catch (e) { logger.warn(name + ' 帧解析失败: ' + e.message); return; }
+          try { onFrame(frame); } catch (e) { logger.warn(name + ' 处理帧出错: ' + (e.message || e)); }
+        } catch (e) {
+          logger.warn(name + ' 读取帧出错: ' + (e.message || e));
+        }
       };
       sock.onerror = () => {}; // onerror 后必有 onclose
       sock.onclose = ev => {
         if (streamAbort.signal.aborted) { finish(undefined); return; }
-        finish('连接结束' + (ev && typeof ev.code === 'number' ? ' code=' + ev.code : ''));
+        finish(opened ? null : '连接结束' + (ev && typeof ev.code === 'number' ? ' code=' + ev.code : ''));
       };
     });
   }
@@ -154,7 +158,7 @@ function runStream({ name, url, onFrame, logger, stopSignal, WS }) {
       if (streamAbort.signal.aborted) break;
       if (!err) attempt = 0; // 曾成功连上 → 重置退避
       attempt++;
-      const delay = Math.min(RECONNECT_MS * Math.pow(2, attempt - 1), MAX_RECONNECT_MS);
+      const delay = Math.min(reconnectMs * Math.pow(2, attempt - 1), maxReconnectMs);
       if (err) logger.warn(name + ' ' + err + '，' + delay + 'ms 后重连');
       else logger.info(name + ' 连接结束，' + delay + 'ms 后重连');
       await sleep(delay, streamAbort.signal);
