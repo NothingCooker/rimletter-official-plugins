@@ -203,7 +203,14 @@ module.exports = async ({ api, logger }) => {
     });
     api.registerAction('copy_rest_command', async () => {
       const cfg = cfgRef.current;
-      return buildRestCommandYaml({ url: cfg.rimLetterUrl, token: cfg.rimLetterToken });
+      const yaml = buildRestCommandYaml({ url: cfg.rimLetterUrl, token: cfg.rimLetterToken });
+      try {
+        const { clipboard } = require('electron');
+        clipboard.writeText(yaml);
+        return '已复制到剪贴板：\n\n' + yaml;
+      } catch (e) {
+        return '（未能自动复制，请手动复制下方 YAML）\n\n' + yaml;
+      }
     });
   }
 
