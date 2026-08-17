@@ -55,7 +55,7 @@
       "desc": "AMD 显卡温度/占用过高来信（需运行 LibreHardwareMonitor）",
       "author": "NothingCooker",
       "file": "plugin-amd-gpu-stats/plugin-amd-gpu-stats.js",
-      "version": "1.0.0"
+      "version": "1.0.1"
     }
   ]
 }

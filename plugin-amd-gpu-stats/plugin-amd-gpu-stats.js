@@ -25,39 +25,57 @@ function toNum(v) {
 
 // 遍历 LHM data.json 的 Children 树，收集 GPU 硬件节点的温度与占用传感器。
 // data.json 结构（同官方 cpu-temp 插件）：根 { Text:"Sensor", Children:[ 电脑节点 ] } →
-// 电脑节点.Children → 硬件节点（ImageURL 如 images_icon/amd.png / nvidia.png / intel.png）→
-// 类型分组（Temperatures/Loads）→ 传感器节点。
-// 温度优先取名字含 Core 的（"GPU Core"），否则取第一个；占用取名字含 Core 的 Load。
-// 返回 { temp:number|null, load:number|null }。
+// 电脑节点.Children → 硬件节点（ImageURL 如 images_icon/ati.png / amd.png / nvidia.png /
+// intel.png）→ 类型分组（Temperatures/Loads）→ 传感器节点。
+// 注意：LHM 对 AMD 显卡节点的图标是 ati.png（HttpServer.cs GetHardwareImageFile 的
+// HardwareType.GpuAmd → "ati.png"，ATI 为历史遗留命名），识别必须包含 ati。
+// 温度：每节点优先名字含 Core 的（"GPU Core"），否则取第一个；多 GPU 节点（如核显+独显
+// 都是 ati.png）取最高温度。
+// 占用：每节点优先 "GPU Core" Load（>0 时）；若其读数为 0 则回退 "D3D 3D"（WDDM 引擎
+// 占用，与任务管理器同源）——RDNA3/7000 系上 LHM 的 ADL 活动度可能恒 0（LibreHardwareMonitor
+// issue #1188）；多 GPU 节点取最大占用。返回 { temp:number|null, load:number|null }。
 function collectGpuSensors(json) {
   const root = (json && Array.isArray(json.Children)) ? json.Children : (Array.isArray(json) ? json : []);
   let temp = null;
   let load = null;
-  function collect(node) {
-    if (!node || typeof node !== 'object') return;
-    if (Array.isArray(node.Children)) for (const c of node.Children) collect(c);
-    const raw = node.RawValue != null ? node.RawValue : node.Value;
-    if (node.Type === 'Temperature') {
-      const v = toNum(raw);
+  // 收集单个 GPU 硬件节点子树内的温度/占用候选
+  function collectNode(node) {
+    let coreTemp = null;
+    let anyTemp = null;
+    let coreLoad = null;
+    let d3dLoad = null;
+    function walk(n) {
+      if (!n || typeof n !== 'object') return;
+      if (Array.isArray(n.Children)) for (const c of n.Children) walk(c);
+      const v = toNum(n.RawValue != null ? n.RawValue : n.Value);
       if (v === null) return;
-      if (/core/i.test(String(node.Text || ''))) { if (temp === null) temp = v; }
-      else if (temp === null) temp = v;
-    } else if (node.Type === 'Load' && /core/i.test(String(node.Text || ''))) {
-      const v = toNum(raw);
-      if (v !== null && load === null) load = v;
+      const text = String(n.Text || '');
+      if (n.Type === 'Temperature') {
+        if (/core/i.test(text)) { if (coreTemp === null) coreTemp = v; }
+        else if (anyTemp === null) anyTemp = v;
+      } else if (n.Type === 'Load') {
+        if (/core/i.test(text)) { if (coreLoad === null) coreLoad = v; }
+        else if (/(^|\s)3d(\s|$)/i.test(text)) { if (d3dLoad === null) d3dLoad = v; }
+      }
     }
+    walk(node);
+    const nodeTemp = coreTemp !== null ? coreTemp : anyTemp;
+    // GPU Core 读数为 0 时回退 D3D 3D（RDNA3 上 ADL 活动度可能恒 0）
+    const nodeLoad = (coreLoad !== null && coreLoad > 0) ? coreLoad : (d3dLoad !== null ? d3dLoad : coreLoad);
+    if (nodeTemp !== null && (temp === null || nodeTemp > temp)) temp = nodeTemp;
+    if (nodeLoad !== null && (load === null || nodeLoad > load)) load = nodeLoad;
   }
-  function walk(nodes) {
+  function walkTree(nodes) {
     if (!Array.isArray(nodes)) return;
     for (const node of nodes) {
       if (!node || typeof node !== 'object') continue;
-      walk(node.Children);
+      walkTree(node.Children);
       const url = typeof node.ImageURL === 'string' ? node.ImageURL : '';
-      const isGpu = /gpu|nvidia|amd|intel/i.test(url);
-      if (isGpu) collect(node);
+      const isGpu = /ati|gpu|nvidia|amd|intel/i.test(url);
+      if (isGpu) collectNode(node);
     }
   }
-  walk(root);
+  walkTree(root);
   return { temp, load };
 }
 
