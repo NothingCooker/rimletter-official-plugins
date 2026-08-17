@@ -25,7 +25,8 @@ official-plugin/
 
 | 插件 | 说明 |
 |---|---|
-| `plugin-weather` | 天气环境事件信：天气变化 / 气温骤变 / 每日简报 / 恶劣预警 |
+| `plugin-weather` | 天气环境事件信：天气变化 / 气温骤变 / 每日简报 / 恶劣预警（wttr.in 数据源，免 Key） |
+| `plugin-weather-plus` | 天气 Plus：和风天气数据源（中国大陆精准），天气变化 / 气温骤变 / 每日简报 / 气象台预警 / 高温严寒 / 空气质量来信（需免费 API Key 与 API Host） |
 | `plugin-night-watch` | 深夜提醒：每晚固定时点一封「夜深了」红信 |
 | `plugin-claude` | Claude Code 对接：授权 / 报错 / 回答完成来信 |
 | `plugin-cpu-temp` | CPU 温度信：CPU 封装 / 最高核心温度过高来信（需运行 LibreHardwareMonitor，需 RimLetter v0.3.1+） |
