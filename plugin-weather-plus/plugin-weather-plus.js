@@ -133,16 +133,27 @@ function normalizeHost(host) {
 
 // 解析城市 → { location: LocationID, name: 展示名 }。
 // LocationID 直通不请求网络；城市名/经纬度走 GeoAPI（结果缓存到状态文件，仅配置变更时调用）。
+// 上级地区（adm）两级解析：先走 QWeather adm 参数严格过滤（省级/市级消歧，同名城市首选）；
+// 区县名不被 adm 参数接受（实测返回 HTTP 400），改走「市 区县」复合名查询兜底（如 "shanghai baoshan"）。
 async function resolveLocation({ city, adm = '', apiKey, apiHost, fetchFn = fetchQw }) {
   const kind = classifyLocation(city);
   if (kind === 'empty') throw new Error('未填写城市');
   const trimmed = String(city).trim();
   if (kind === 'id') return { location: trimmed, name: '' };
-  const params = { location: trimmed, range: 'cn', number: '10', lang: 'zh' };
-  if (String(adm || '').trim()) params.adm = String(adm).trim();
-  const json = await fetchFn(apiHost, '/geo/v2/city/lookup', params, apiKey);
+  const admTrim = String(adm || '').trim();
+  let json = null;
+  if (kind === 'name' && admTrim) {
+    try {
+      json = await fetchFn(apiHost, '/geo/v2/city/lookup', { location: trimmed, adm: admTrim, range: 'cn', number: '10', lang: 'zh' }, apiKey);
+    } catch { json = null; }
+    if (!json || !qwOk(json) || !Array.isArray(json.location) || !json.location.length) json = null;
+  }
+  if (!json) {
+    const params = { location: (kind === 'name' && admTrim) ? trimmed + ' ' + admTrim : trimmed, range: 'cn', number: '10', lang: 'zh' };
+    json = await fetchFn(apiHost, '/geo/v2/city/lookup', params, apiKey);
+  }
   const locs = (json && qwOk(json) && Array.isArray(json.location)) ? json.location : [];
-  if (!locs.length) throw new Error('城市解析失败：' + trimmed + (String(adm || '').trim() ? '（' + adm + '）' : ''));
+  if (!locs.length) throw new Error('城市解析失败：' + trimmed + (admTrim ? '（' + admTrim + '）' : ''));
   const best = locs[0];
   const name = [best.adm1, best.adm2, best.name].filter(Boolean).join(' ');
   return { location: best.id, name: name || best.name || '' };
@@ -298,7 +309,7 @@ module.exports = async ({ api, logger }) => {
     { key: 'apiKey', label: 'API Key（和风天气，免费）', type: 'text', default: '' },
     { key: 'apiHost', label: 'API Host', type: 'text', default: '', placeholder: '控制台 → 设置 → API Host，如 abc.def.qweatherapi.com' },
     { key: 'city', label: '城市（名称 / LocationID / 经纬度）', type: 'text', default: '' },
-    { key: 'adm', label: '省级行政区（可选，同名城市消歧）', type: 'text', default: '' },
+    { key: 'adm', label: '上级地区（可选，省/市/区县名）', type: 'text', default: '', placeholder: '同名城市消歧填省/市（如 江苏），要区县天气直接填区县（如 宝山）' },
     { key: 'checkIntervalMinutes', label: '轮询间隔（分钟）', type: 'slider', default: 30, min: 15, max: 180, step: 5, unit: '分钟' },
     { key: 'notifyConditionChange', label: '天气状况变化来信', type: 'bool', default: true },
     { key: 'conditionChangeSeverity', label: '状况信紧急度', type: 'select', options: SEVERITIES, default: 'NeutralEvent' },
@@ -337,7 +348,7 @@ module.exports = async ({ api, logger }) => {
         parts.push('预警 ' + current.warnings.length + ' 条');
         return parts.join(' | ');
       } catch (e) {
-        return '请求失败：' + (e.message || e) + '（请检查 API Key / API Host 是否与账号匹配）';
+        return '请求失败：' + (e.message || e) + '（请检查 API Key / API Host / 城市 / 上级地区是否正确）';
       }
     });
   }

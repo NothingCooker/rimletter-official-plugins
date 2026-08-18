@@ -147,6 +147,40 @@ test('resolveLocation: GeoAPI 业务失败 / 空结果抛错', async () => {
   await assert.rejects(resolveLocation({ city: '', apiKey: 'k', apiHost: 'h', fetchFn: async () => ({}) }), /未填写城市/);
 });
 
+test('resolveLocation: 区县作上级地区（adm 参数被 QWeather 拒 400）→ 复合名兜底解析', async () => {
+  const calls = [];
+  const r = await resolveLocation({
+    city: 'shanghai', adm: 'baoshan', apiKey: 'k', apiHost: 'h',
+    fetchFn: async (host, p, params) => {
+      calls.push({ p, params });
+      if (params.adm) { // 区县名不被 adm 参数接受 → QWeather 返回 HTTP 400
+        const e = new Error('HTTP 400'); e.status = 400; throw e;
+      }
+      return { code: '200', location: [{ id: '101020300', name: '宝山', adm1: '上海市', adm2: '上海' }] };
+    }
+  });
+  assert.deepEqual(r, { location: '101020300', name: '上海市 上海 宝山' });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].p, '/geo/v2/city/lookup');
+  assert.equal(calls[0].params.adm, 'baoshan');
+  assert.equal(calls[1].params.location, 'shanghai baoshan');
+  assert.equal(calls[1].params.adm, undefined);
+});
+
+test('resolveLocation: adm 参数空结果也触发复合名兜底', async () => {
+  const calls = [];
+  const r = await resolveLocation({
+    city: '上海', adm: '宝山', apiKey: 'k', apiHost: 'h',
+    fetchFn: async (host, p, params) => {
+      calls.push(params);
+      if (params.adm) return { code: '200', location: [] };
+      return { code: '200', location: [{ id: '101020300', name: '宝山', adm1: '上海市', adm2: '上海' }] };
+    }
+  });
+  assert.deepEqual(r, { location: '101020300', name: '上海市 上海 宝山' });
+  assert.equal(calls.length, 2);
+});
+
 // —— fetch 层 ——
 
 test('fetchQw: 构造 URL 与鉴权头、业务码非 200 也返回 JSON', async () => {

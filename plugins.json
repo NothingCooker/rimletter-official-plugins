@@ -15,7 +15,7 @@
       "desc": "和风天气数据源（中国大陆精准）：天气变化/气温骤变/每日简报/气象台预警/高温严寒/空气质量来信（需免费 API Key 与 API Host）",
       "author": "NothingCooker",
       "file": "plugin-weather-plus/plugin-weather-plus.js",
-      "version": "1.0.0"
+      "version": "1.0.1"
     },
     {
       "id": "night-watch",
