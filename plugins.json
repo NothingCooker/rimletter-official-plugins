@@ -64,6 +64,14 @@
       "author": "NothingCooker",
       "file": "plugin-amd-gpu-stats/plugin-amd-gpu-stats.js",
       "version": "1.0.1"
+    },
+    {
+      "id": "workbuddy-notify",
+      "name": "WorkBuddy 通知",
+      "desc": "WorkBuddy 任务完成/等待处理/任务失败/定时任务产物来信，完成信可显示本轮 Token 用量（需 WorkBuddy 桌面版 5.13.x）",
+      "author": "FlankirbyStar",
+      "file": "plugin-workbuddy-notify/plugin-workbuddy-notify.js",
+      "version": "1.0.0"
     }
   ]
 }
