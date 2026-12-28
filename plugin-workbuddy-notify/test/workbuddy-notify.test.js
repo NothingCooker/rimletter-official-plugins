@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const plugin = require('../plugin-workbuddy-notify.js');
 const {
   parseTaskNotifyLine, mapLetter, buildTestLetter, lookupSessionTitle, tailFile, defaultPaths, shortId,
-  computeTurnUsageFromLines, computeSessionUsage, findSessionJsonl, formatTokenCount, formatUsageText
+  computeTurnUsageFromLines, computeSessionUsage, findSessionJsonl, formatTokenCount, formatUsageText, expandPath
 } = plugin._test;
 
 function tmpDir() {
@@ -160,6 +160,39 @@ test('computeTurnUsageFromLines: 无边界 / 无边界的调用 → null', () =>
   assert.equal(computeTurnUsageFromLines([JSON.stringify({ type: 'message', role: 'user', timestamp: 1 })]), null);
   assert.equal(computeTurnUsageFromLines([]), null);
   assert.equal(computeTurnUsageFromLines(null), null);
+});
+
+test('computeTurnUsageFromLines: 边界按行序，不依赖 timestamp 是否单调/存在', () => {
+  const lines = [
+    JSON.stringify({ type: 'function_call', id: 'old', timestamp: 99999, providerData: { rawUsage: { prompt_tokens: 999, completion_tokens: 9 } } }),
+    JSON.stringify({ type: 'message', role: 'user' }), // 没有 timestamp
+    JSON.stringify({ type: 'function_call', id: 'a', timestamp: 1, providerData: { rawUsage: { prompt_tokens: 100, completion_tokens: 7, prompt_cache_hit_tokens: 60 } } }),
+    JSON.stringify({ type: 'function_call', id: 'b', timestamp: 0, providerData: { rawUsage: { prompt_tokens: 50, completion_tokens: 3 } } })
+  ];
+  const u = computeTurnUsageFromLines(lines);
+  assert.equal(u.prompt, 150);
+  assert.equal(u.completion, 10);
+  assert.equal(u.cached, 60);
+  assert.equal(u.calls, 2);
+});
+
+test('expandPath: ~ 与 %VAR% 展开，未知变量/空串原样处理', () => {
+  assert.equal(expandPath(''), '');
+  assert.equal(expandPath(undefined), '');
+  assert.equal(expandPath('   '), '');
+  assert.equal(expandPath('~'), os.homedir());
+  assert.equal(expandPath('~/logs/main.log'), path.join(os.homedir(), 'logs', 'main.log'));
+  assert.equal(expandPath('~\\logs\\main.log'), path.join(os.homedir(), 'logs', 'main.log'));
+  const old = process.env.WBN_TEST_DIR;
+  process.env.WBN_TEST_DIR = path.join(os.tmpdir(), 'wbn-env-dir');
+  try {
+    assert.equal(expandPath('%WBN_TEST_DIR%/logs/main.log'), process.env.WBN_TEST_DIR + '/logs/main.log');
+    assert.equal(expandPath('%WBN_TEST_DIR%'), process.env.WBN_TEST_DIR);
+  } finally {
+    if (old === undefined) delete process.env.WBN_TEST_DIR;
+    else process.env.WBN_TEST_DIR = old;
+  }
+  assert.equal(expandPath('%WBN_NO_SUCH_VAR%\\x'), '%WBN_NO_SUCH_VAR%\\x');
 });
 
 test('formatTokenCount / formatUsageText', () => {
@@ -406,6 +439,36 @@ test('插件入口：旧版 RimLetter 没有 registerAction 时照常加载、�
     assert.equal(calls.config.fields.some(f => f.key === 'enabled'), true);
     assert.equal(calls.letters.length, 0);
   } finally {
+    delete global.__rimletterWorkbuddyNotify;
+    if (oldGlobal) global.__rimletterWorkbuddyNotify = oldGlobal;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('插件入口：日志路径支持 %VAR% 展开', async () => {
+  const dir = tmpDir();
+  const oldGlobal = global.__rimletterWorkbuddyNotify;
+  const oldEnv = process.env.WBN_TEST_ROOT;
+  delete global.__rimletterWorkbuddyNotify;
+  process.env.WBN_TEST_ROOT = dir;
+  try {
+    const logFile = path.join(dir, 'main.log');
+    fs.writeFileSync(logFile, '');
+    const { api, calls, logger } = makeApi({
+      enabled: true, showUsage: false,
+      logPath: '%WBN_TEST_ROOT%/main.log', dbPath: path.join(dir, 'workbuddy.db'),
+      notifyCompleted: true, notifyPending: true, notifyFailed: true, notifyArtifact: true,
+      completedSeverity: 'PositiveEvent', pendingSeverity: 'ThreatSmall',
+      failedSeverity: 'NegativeEvent', artifactSeverity: 'NeutralEvent'
+    });
+    await plugin({ api, logger });
+    fs.appendFileSync(logFile, logLine('[TaskNotify] failed: session=cccccccc-0000-0000-0000-000000000000 sent=true') + '\n');
+    calls.interval();
+    assert.equal(calls.letters.length, 1);
+    assert.equal(calls.letters[0].title, '任务失败');
+  } finally {
+    if (oldEnv === undefined) delete process.env.WBN_TEST_ROOT;
+    else process.env.WBN_TEST_ROOT = oldEnv;
     delete global.__rimletterWorkbuddyNotify;
     if (oldGlobal) global.__rimletterWorkbuddyNotify = oldGlobal;
     fs.rmSync(dir, { recursive: true, force: true });

@@ -203,6 +203,7 @@ function usageHitTokens(u) {
 }
 
 // 从多行 jsonl 文本算“最后一轮”的用量（纯函数，便于测试）
+// 边界按行序定位：最后一条 type=message, role=user 之后的行；不依赖 timestamp 单调/类型
 function computeTurnUsageFromLines(lines) {
   if (!Array.isArray(lines) || !lines.length) return null;
   const parsed = [];
@@ -211,16 +212,15 @@ function computeTurnUsageFromLines(lines) {
     if (!l || l.charCodeAt(0) !== 123) continue; // 只解析 JSON 对象行
     let o;
     try { o = JSON.parse(l); } catch { continue; }
+    if (o && o.type === 'message' && o.role === 'user') boundary = parsed.length;
     parsed.push(o);
-    if (o && o.type === 'message' && o.role === 'user' && typeof o.timestamp === 'number' && o.timestamp > boundary) {
-      boundary = o.timestamp;
-    }
   }
   if (boundary < 0) return null;
   const seen = new Set();
   let prompt = 0, completion = 0, hit = 0, calls = 0;
-  for (const o of parsed) {
-    if (!o || o.type !== 'function_call' || typeof o.timestamp !== 'number' || o.timestamp <= boundary) continue;
+  for (let i = boundary + 1; i < parsed.length; i++) {
+    const o = parsed[i];
+    if (!o || o.type !== 'function_call') continue;
     const u = o.providerData && o.providerData.rawUsage;
     if (!u) continue;
     if (o.id) {
@@ -234,6 +234,19 @@ function computeTurnUsageFromLines(lines) {
   }
   if (!calls) return null;
   return { prompt, completion, cached: hit, calls, hitRate: prompt > 0 ? hit / prompt : 0 };
+}
+
+// 自定义路径展开：支持 ~ 与 %VAR% 环境变量（Windows 风格），展开不了的原样保留
+function expandPath(input) {
+  let s = String(input || '').trim();
+  if (!s) return '';
+  if (s === '~') s = os.homedir();
+  else if (s.startsWith('~/') || s.startsWith('~\\')) s = path.join(os.homedir(), s.slice(2));
+  s = s.replace(/%([^%\\/]+)%/g, (m, name) => {
+    const v = process.env[name];
+    return typeof v === 'string' && v !== '' ? v : m;
+  });
+  return s;
 }
 
 function formatTokenCount(n) {
@@ -377,11 +390,11 @@ module.exports = async ({ api, logger }) => {
   const reg = global.__rimletterWorkbuddyNotify || (global.__rimletterWorkbuddyNotify = { timer: null, tail: null });
 
   function logPathOf(cfg) {
-    const custom = cfg && typeof cfg.logPath === 'string' ? cfg.logPath.trim() : '';
+    const custom = expandPath(cfg && cfg.logPath);
     return custom || paths.log;
   }
   function dbPathOf(cfg) {
-    const custom = cfg && typeof cfg.dbPath === 'string' ? cfg.dbPath.trim() : '';
+    const custom = expandPath(cfg && cfg.dbPath);
     return custom || paths.db;
   }
 
@@ -453,5 +466,5 @@ module.exports = async ({ api, logger }) => {
 // 供单测导出
 module.exports._test = {
   parseTaskNotifyLine, mapLetter, buildTestLetter, lookupSessionTitle, tailFile, defaultPaths, shortId,
-  computeTurnUsageFromLines, computeSessionUsage, findSessionJsonl, formatTokenCount, formatUsageText
+  computeTurnUsageFromLines, computeSessionUsage, findSessionJsonl, formatTokenCount, formatUsageText, expandPath
 };
