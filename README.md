@@ -32,6 +32,7 @@ official-plugin/
 | `plugin-cpu-temp` | CPU 温度信：CPU 封装 / 最高核心温度过高来信（需运行 LibreHardwareMonitor，需 RimLetter v0.3.1+） |
 | `plugin-amd-gpu-stats` | AMD 显卡监控：AMD 显卡温度 / 占用过高来信（需运行 LibreHardwareMonitor，需 RimLetter v0.3.1+） |
 | `plugin-homeassistant` | Home Assistant 集成（测试版）：接收 HA 通知来信 + 实体监控告警（需 RimLetter v0.5.1+） |
+| `plugin-workbuddy-notify` | WorkBuddy 通知：任务完成 / 等待处理 / 任务失败 / 定时任务产物来信，完成信可显示本轮 Token 用量（上传 / 输出 / 缓存率，需 WorkBuddy 桌面版 5.13.x） |
 
 每个插件目录内 README 含安装、配置与故障排查。
 
